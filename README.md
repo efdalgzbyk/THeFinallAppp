@@ -1,37 +1,129 @@
-# FinPulse — Kişisel Masaüstü Finans, Borsa (BIST/ABD), TEFAS Fon ve Portföy Uygulaması
+# FinPulse — Kişisel Masaüstü Finans, Borsa (BIST/ABD), TEFAS, Portföy ve AI Analist Uygulaması
 
-Electron + React + TypeScript + Tailwind CSS arayüzü ve arka planda otomatik başlayan/kapanan yerel Python FastAPI + SQLite veri servisi ile çalışan hibrit masaüstü finans uygulaması.
+**FinPulse**, Türkiye (BIST hisseleri + TEFAS yatırım fonları) ve ABD borsalarını tek masaüstü uygulamasında birleştiren; çoklu takip listeleri, uygulama içi haber okuyucu, yapay zeka destekli portföy/piyasa analisti ve sabitlenebilir **Masaüstü Mini Widget** sunan modern, koyu mod (Dark Mode) finans uygulamasıdır.
 
-## Özellikler
-- **Genel Bakış (Dashboard):** Toplam mal varlığı (₺ TL ve $ USD), günlük net değişim, toplam kar/zarar, kategori bazlı halka grafik (Donut Chart) ve 7 günlük mini trend çizgili (Sparkline) hızlı izleme listesi.
-- **BIST, ABD, Kur & Gram Altın:** `yfinance` ile otomatik `.IS` eki yönetimi, canlı Dolar/TL (`USDTRY=X`) ve Ons Altın üzerinden anlık Gram Altın hesaplaması.
-- **TEFAS Yatırım Fonları:** Doğrudan TEFAS API + HTML yedek okuyucu + SQLite önbellekleme ile günlük fiyat, getiri ve geçmiş performans grafiği.
-- **Varlık Detay ve Uygulama İçi Haber Okuyucu:** 1G / 1H / 1A / 6A / 1Y fiyat grafiği, seçilen hisse veya fon için Google News RSS + Yahoo Finance haber akışı ve harici tarayıcıya çıkmadan sağda açılan **Slide-over Okuma Paneli** (`readability-lxml` + `beautifulsoup4`).
-- **Portföy Yönetimi:** Kod girildiğinde otomatik doğrulamalı varlık ekleme/düzenleme modalı ve sıralanabilir kar/zarar tablosu.
-- **Hata Toleransı ve Önbellek:** Dış API'lere geçici olarak erişilemediğinde SQLite'daki son başarılı fiyat gösterilir ve `"Son güncelleme: HH:MM"` bilgisi sunulur.
+> Tüm portföy kayıtlarınız, takip listeleriniz, API anahtarlarınız, kullanıcı profiliniz ve önbellek verileriniz **yalnızca kendi bilgisayarınızda (yerel SQLite)** saklanır.
 
-## Kurulum
+---
+
+## Öne Çıkan Özellikler
+
+### 1. Genel Bakış (Dashboard) & Canlı Piyasa Şeridi
+- **Anlık Üst Bar:** Canlı **Dolar/TL (`USD/TRY`)**, Ons Altın + kur üzerinden hesaplanan **Gram Altın** ve BIST/ABD/TEFAS genel arama çubuğu.
+- **Özet KPI Kartları:** Toplam Mal Varlığı (**₺ TL** ve **$ USD** anlık dönüşüm), Günlük Net Değişim ve Toplam Kar/Zarar.
+- **Varlık Dağılımı:** BIST Hisseleri, ABD Hisseleri, TEFAS Fonları ve Altın/Döviz/Nakit dağılımını gösteren interaktif halka grafik (Donut Chart).
+- **AI Günlük Brifing Kartı:** Portföy sağlık puanı, yatırımcı personası, günün özeti ve profilinize uygun ilk 3 öne çıkan hisse/fon kısayolu.
+
+### 2. Çoklu Takip Listeleri (Multi-Watchlist)
+- **Genel Takip**, **BIST Favoriler**, **ABD Teknoloji**, **TEFAS Fonlarım** gibi sınırsız sayıda renk etiketli özel takip listesi oluşturma, yeniden adlandırma ve silme.
+- Aynı hisse veya fon birden fazla takip listesinde yer alabilir; Varlık Detay ekranındaki **"Listeye Ekle / X Listede"** menüsünden tek tıkla yönetilebilir.
+- Her satırda anlık fiyat, günlük `%` değişim ve 7 günlük mini trend çizgisi (**Sparkline**).
+
+### 3. Varlık Detay & Uygulama İçi Haber Okuyucu (Slide-over Reader)
+- **Etkileşimli Fiyat Grafiği:** `1G`, `1H`, `1A`, `6A`, `1Y` zaman aralıkları, dönem getirisi ve en düşük/yüksek aralığı.
+- **TEFAS Canlı Entegrasyonu:** Güncel TEFAS JSON API (`pytefas`) + yedek okuyucu + SQLite önbellek katmanı.
+- **Otomatik Haber Akışı & Okuma Modu:** Seçilen BIST hissesi, ABD hissesi veya TEFAS fonu için Google News RSS ve Yahoo Finance üzerinden otomatik haber akışı. Bir habere tıklandığında dış tarayıcıya çıkmadan sağda açılan **Slide-over Okuma Paneli** içinde `readability-lxml` + `beautifulsoup4` ile temizlenmiş tam metin okuma (yazı boyutu `A- / A / A+` ayarı ve *"Kaynağa Git"* bağlantısı).
+
+### 4. Manuel Portföy & Mal Varlığı Yönetimi
+- **Otomatik Doğrulamalı Varlık Ekle / Düzenle Modalı:** `BIST Hisse` (otomatik `.IS` yönetimi), `ABD Hisse`, `TEFAS Fon`, `Altın / Döviz / Nakit` (`GAU`, `USD`, `EUR`, `TRY`). Sembol yazıldığında varlık adı ve güncel fiyatı otomatik doğrulanır.
+- **Sıralanabilir Kar/Zarar Tablosu:** `₺ TL` / `$ USD` görünüm geçişi, kategori filtreleme, tüm sütunlarda sıralama ve tek tıkla detay görünümüne geçiş.
+
+### 5. AI Analist, Yatırımcı Profili & Piyasa Radarı
+- **Çoklu AI Sağlayıcı Desteği (Uygulama İçi Ayarlar):**
+  - **Google Gemini (`google-genai` Interactions API):** `gemini-4-hydrogen`, `gemini-4-argon`, `gemini-4-neon`, `gemini-3.5-flash-lite` + **Canlı Google Search Grounding**.
+  - **OpenAI / OpenRouter / DeepSeek / Groq:** OpenAI-uyumlu özel Base URL ve model desteği.
+  - **Yerel Ollama:** API anahtarsız, kurulu yerel modelleri otomatik tarayan tamamen lokal çalışma.
+  - **Yerel Akıllı Analiz Motoru:** API anahtarı girilmeden de gerçek portföy rakamları, canlı endeksler ve RSS haberleriyle çalışır.
+- **Kullanıcı Takibi & Profil Çıkarımı:** İncelenen varlıklar, okunan haberler, portföy ağırlıkları ve risk/vade tercihlerinden **Yatırımcı Personası**, **Risk Skoru**, **Çeşitlendirme Skoru** ve **Döviz/Altın Koruması (%)** hesaplar.
+- **Piyasa Radarı:** BIST 100, S&P 500, NASDAQ 100, Dolar/TL, Gram Altın ve öne çıkan makro/şirket haberlerinin doğrudan portföyünüze etkisini özetler.
+- **Profile Özel Hisse & Fon Önerileri:** Portföy boşluklarına ve profilinize uygun BIST/ABD/TEFAS fikirleri + tek tıkla inceleme ve takip listesine ekleme.
+- **Bağlam Farkında AI Sohbet:** Canlı portföyünüzü, profilinizi ve güncel piyasa gelişmelerini bilen kalıcı sohbet ekranı.
+
+### 6. Masaüstü Mini Widget & Sistem Tepsisi (System Tray)
+- Windows masaüstünde her zaman üstte tutulabilen (`Always on Top`), sürüklenebilir, kompakt koyu cam (**Mini Widget**) penceresi.
+- Toplam portföy değeri, günlük değişim, Dolar/TL, Gram Altın ve aktif takip listenizi ana pencereyi açmadan takip edebilme.
+- Windows Sistem Tepsisi (Tray) menüsünden ana pencereyi ve widget'ı tek tıkla açıp kapatabilme.
+
+---
+
+## Teknoloji Yığını
+
+| Katman | Teknolojiler |
+| :--- | :--- |
+| **Masaüstü Kabuğu** | Electron 33, TypeScript, System Tray & Floating Widget Window |
+| **Frontend Arayüz** | React 18, TypeScript, Tailwind CSS, Recharts, Lucide Icons, Vite |
+| **Yerel Veri & AI Servisi** | Python 3.12, FastAPI, Uvicorn (Electron ile otomatik başlar ve kapanır) |
+| **Finans & Haber Kaynakları** | `yfinance`, `pytefas`, Google News RSS, `readability-lxml`, `beautifulsoup4` |
+| **Yapay Zeka Motoru** | `google-genai` (Interactions API + Google Search), OpenAI-uyumlu REST, Yerel Ollama |
+| **Veritabanı & Önbellek** | Yerel SQLite (WAL modu + çevrimdışı hata toleranslı önbellek) |
+| **Windows Paketleme** | PyInstaller (`finpulse-backend.exe`) + `electron-builder` (`.exe` Kurulum / Portable) |
+
+---
+
+## Proje Klasör Yapısı
+
+```text
+THeFinallAppp/
+├── electron/
+│   ├── main.ts                 # Electron ana pencere, Widget penceresi, Tray & backend yaşam döngüsü
+│   └── preload.ts              # Güvenli IPC köprüsü (widget kontrolleri, harici linkler)
+├── backend/
+│   ├── run_server.py           # PyInstaller bağımsız .exe giriş noktası
+│   ├── requirements.txt        # Python bağımlılıkları
+│   └── app/
+│       ├── main.py             # FastAPI uygulaması
+│       ├── database.py         # SQLite şema, migrasyon ve CRUD katmanı
+│       ├── seed.py             # İlk açılış örnek portföy ve çoklu takip listeleri
+│       ├── models.py           # Pydantic veri şemaları
+│       ├── routers/            # market, portfolio, watchlist, news, ai uç noktaları
+│       └── services/           # market_service, tefas_service, news_service, portfolio_service, ai_service
+├── src/
+│   ├── App.tsx                 # Ana uygulama & #widget pencere yönlendirmesi
+│   ├── lib/                    # API istemcisi ve para/yüzde biçimleyiciler
+│   └── components/             # Dashboard, Markets, AssetDetail, NewsReaderDrawer, Portfolio, AiAnalyst, WidgetView
+├── build/                      # Uygulama ikonları (icon.ico, icon.png)
+├── package.json
+└── README.md
+```
+
+---
+
+## Geliştirme Ortamı Kurulumu
 
 ### 1. Python Backend Ortamı (`uv` ile önerilen)
 ```powershell
-cd backend
-uv venv --python 3.12
-uv pip install -r requirements.txt
+uv venv --python 3.12 backend\.venv
+uv pip install --python backend\.venv\Scripts\python.exe -r backend\requirements.txt
 ```
 
 ### 2. Frontend & Electron Bağımlılıkları
 ```powershell
-npm install
+npm.cmd install
 ```
 
-## Tek Komutla Çalıştırma
-Electron başladığında `backend/.venv` içindeki Python FastAPI sunucusunu otomatik ayağa kaldırır ve uygulama kapandığında temiz biçimde sonlandırır:
+### 3. Geliştirme Modunda Tek Komutla Çalıştırma
+Electron başladığında arka plandaki Python FastAPI sunucusunu (`127.0.0.1:8765`) otomatik ayağa kaldırır ve uygulama kapandığında temiz biçimde sonlandırır:
 ```powershell
-npm run dev
+npm.cmd run dev
 ```
 
-## Üretim Derlemesi
+---
+
+## Windows Bağımsız `.exe` Oluşturma
+
+FinPulse, Python FastAPI servisini **PyInstaller** ile kendi `finpulse-backend.exe` ikilisine dönüştürüp Electron içine gömebilir; böylece oluşturulan Windows `.exe` dosyası Python veya Node.js kurulu olmayan bilgisayarlarda bile tek tıkla çalışır.
+
 ```powershell
-npm run build
-npm run dist
+# 1. Python backend'i bağımsız ikiliye (backend-dist/finpulse-backend/) derle
+npm.cmd run build:backend-exe
+
+# 2. Frontend + Electron + Windows .exe paketini (release/ klasörüne) oluştur
+npm.cmd run dist:win
 ```
+
+Derleme sonunda `release/` klasöründe taşınabilir (`FinPulse-Portable-*.exe`) ve kurulumsuz klasör (`win-unpacked/FinPulse.exe`) çıktıları hazır olur.
+
+---
+
+## Sorumluluk Reddi
+Uygulamada yer alan tüm fiyat, haber ve yapay zeka analiz/öneri çıktıları yalnızca kişisel takip ve bilgilendirme amaçlıdır; SPK kapsamında yatırım danışmanlığı veya al/sat tavsiyesi niteliği taşımaz.
