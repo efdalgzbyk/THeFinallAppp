@@ -1,4 +1,10 @@
 import {
+  AiBriefingReport,
+  AiChatMessage,
+  AiChatResponse,
+  AiProvider,
+  AiSettingsResponse,
+  AiTestResponse,
   ArticleDetailResponse,
   AssetCategory,
   AssetValidateResponse,
@@ -6,9 +12,13 @@ import {
   FxSummaryResponse,
   HistoryRange,
   HistoryResponse,
+  InvestGoal,
+  InvestHorizon,
+  InvestorProfileComputed,
   NewsFeedResponse,
   PortfolioSummary,
   QuoteResponse,
+  RiskTolerance,
   SearchResultItem,
   WatchlistCategory,
   WatchlistGroup,
@@ -175,8 +185,81 @@ export const api = {
     source: string;
     published_at: string;
     summary: string;
+    symbol?: string;
   }) => {
-    const q = new URLSearchParams(params);
+    const q = new URLSearchParams({
+      url: params.url,
+      title: params.title,
+      source: params.source,
+      published_at: params.published_at,
+      summary: params.summary,
+      symbol: params.symbol || '',
+    });
     return request<ArticleDetailResponse>(`/api/news/article?${q.toString()}`);
   },
+
+  // ---- AI Analyst & Investor Profile ----
+
+  getAiSettings: () => request<AiSettingsResponse>('/api/ai/settings'),
+
+  updateAiSettings: (payload: {
+    provider: AiProvider;
+    model: string;
+    base_url: string;
+    api_key?: string;
+    clear_api_key?: boolean;
+    use_google_search: boolean;
+  }) =>
+    request<AiSettingsResponse>('/api/ai/settings', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+
+  testAiConnection: () =>
+    request<AiTestResponse>('/api/ai/settings/test', { method: 'POST' }),
+
+  getOllamaModels: (baseUrl = '') =>
+    request<string[]>(`/api/ai/ollama/models?base_url=${encodeURIComponent(baseUrl)}`),
+
+  getInvestorProfile: () => request<InvestorProfileComputed>('/api/ai/profile'),
+
+  updateInvestorProfile: (payload: {
+    risk_tolerance: RiskTolerance;
+    horizon: InvestHorizon;
+    primary_goal: InvestGoal;
+    preferred_markets: AssetCategory[];
+    custom_notes: string;
+  }) =>
+    request<InvestorProfileComputed>('/api/ai/profile', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+
+  trackActivity: (payload: {
+    event_type: string;
+    symbol?: string;
+    category?: string;
+    detail?: Record<string, unknown>;
+  }) =>
+    request('/api/ai/activity', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }).catch(() => undefined),
+
+  getAiBriefing: () => request<AiBriefingReport>('/api/ai/briefing'),
+
+  generateAiBriefing: (refreshMarket = false) =>
+    request<AiBriefingReport>(`/api/ai/briefing/generate?refresh_market=${refreshMarket}`, {
+      method: 'POST',
+    }),
+
+  getAiChat: () => request<AiChatMessage[]>('/api/ai/chat'),
+
+  sendAiChat: (message: string) =>
+    request<AiChatResponse>('/api/ai/chat', {
+      method: 'POST',
+      body: JSON.stringify({ message }),
+    }),
+
+  clearAiChat: () => request('/api/ai/chat', { method: 'DELETE' }),
 };

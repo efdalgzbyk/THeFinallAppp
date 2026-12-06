@@ -51,6 +51,7 @@ export const NewsReaderDrawer: React.FC<NewsReaderDrawerProps> = ({ newsItem, on
         source: newsItem.source,
         published_at: newsItem.published_at,
         summary: newsItem.summary,
+        symbol: newsItem.symbol,
       })
       .then((res) => {
         if (!cancelled) setArticle(res);

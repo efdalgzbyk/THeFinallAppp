@@ -233,3 +233,153 @@ class ArticleDetailResponse(BaseModel):
     lead_image: Optional[str] = None
     extraction_ok: bool = True
     fallback_note: Optional[str] = None
+
+
+# ---- AI Analyst, Investor Profile & Chat Schemas ----
+
+AiProvider = Literal["gemini", "openai", "ollama"]
+RiskTolerance = Literal["conservative", "moderate", "aggressive"]
+InvestHorizon = Literal["short", "medium", "long"]
+InvestGoal = Literal["growth", "income", "fx_hedge", "balanced"]
+
+
+class AiSettingsResponse(BaseModel):
+    provider: AiProvider
+    model: str
+    base_url: str = ""
+    has_api_key: bool = False
+    api_key_masked: str = ""
+    use_google_search: bool = True
+    updated_at: str
+    effective_mode: str = "local_engine"
+
+
+class AiSettingsUpdate(BaseModel):
+    provider: AiProvider
+    model: str = Field(..., min_length=1, max_length=120)
+    base_url: str = ""
+    api_key: Optional[str] = None
+    clear_api_key: bool = False
+    use_google_search: bool = True
+
+
+class AiTestResponse(BaseModel):
+    ok: bool
+    provider: str
+    model: str
+    message: str
+
+
+class InvestorProfileUpdate(BaseModel):
+    risk_tolerance: RiskTolerance = "moderate"
+    horizon: InvestHorizon = "long"
+    primary_goal: InvestGoal = "balanced"
+    preferred_markets: List[AssetCategory] = Field(
+        default_factory=lambda: ["BIST", "US", "TEFAS", "CASH_GOLD"]
+    )
+    custom_notes: str = ""
+
+
+class ObservedInterest(BaseModel):
+    symbol: str
+    category: str
+    count: int
+
+
+class InvestorProfileComputed(BaseModel):
+    risk_tolerance: RiskTolerance
+    horizon: InvestHorizon
+    primary_goal: InvestGoal
+    preferred_markets: List[str]
+    custom_notes: str
+    persona_title: str
+    persona_summary: str
+    risk_score: int
+    diversification_score: int
+    fx_exposure_percent: float
+    top_concentration_symbol: Optional[str] = None
+    top_concentration_percent: float = 0.0
+    observed_interests: List[ObservedInterest] = Field(default_factory=list)
+    recent_activity_count: int = 0
+    watchlist_themes: List[str] = Field(default_factory=list)
+    updated_at: str
+
+
+class UserActivityCreate(BaseModel):
+    event_type: str = Field(..., min_length=1, max_length=40)
+    symbol: Optional[str] = None
+    category: Optional[str] = None
+    detail: Optional[dict] = None
+
+
+class MarketBenchmarkItem(BaseModel):
+    symbol: str
+    label: str
+    price: float
+    change_percent: float
+    currency: str
+
+
+class PortfolioHighlight(BaseModel):
+    symbol: str
+    action: Literal["TUT", "DENGELE", "IZLE", "FIRSAT"]
+    note: str
+
+
+class MarketRadarItem(BaseModel):
+    title: str
+    impact: Literal["positive", "negative", "neutral"]
+    scope: str
+    portfolio_effect: str
+    related_symbols: List[str] = Field(default_factory=list)
+    source: Optional[str] = None
+    url: Optional[str] = None
+
+
+class StockRecommendation(BaseModel):
+    symbol: str
+    name: str
+    category: WatchlistCategory
+    fit_score: int
+    theme: str
+    rationale: str
+    risk_note: str
+
+
+class AiBriefingReport(BaseModel):
+    generated_at: str
+    provider_used: str
+    model_used: str
+    is_llm_generated: bool
+    headline: str
+    executive_summary: str
+    health_score: int
+    investor_persona: str
+    portfolio_strengths: List[str]
+    portfolio_risks: List[str]
+    portfolio_highlights: List[PortfolioHighlight]
+    market_pulse_summary: str
+    market_benchmarks: List[MarketBenchmarkItem] = Field(default_factory=list)
+    market_radar: List[MarketRadarItem]
+    recommendations: List[StockRecommendation]
+    disclaimer: str = (
+        "Bu analiz bilgilendirme amaçlıdır; SPK kapsamında yatırım danışmanlığı veya al/sat tavsiyesi değildir."
+    )
+
+
+class AiChatRequest(BaseModel):
+    message: str = Field(..., min_length=1, max_length=2000)
+
+
+class AiChatMessage(BaseModel):
+    id: int
+    role: Literal["user", "assistant"]
+    content: str
+    provider: str = ""
+    model: str = ""
+    created_at: str
+
+
+class AiChatResponse(BaseModel):
+    user_message: AiChatMessage
+    assistant_message: AiChatMessage

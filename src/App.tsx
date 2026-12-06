@@ -2,7 +2,10 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { api } from './lib/api';
 import {
+  AiBriefingReport,
+  AiSettingsResponse,
   FxSummaryResponse,
+  InvestorProfileComputed,
   NavTab,
   NewsItem,
   PortfolioItemValuation,
@@ -17,6 +20,8 @@ import { TopBar } from './components/TopBar';
 import { DashboardView } from './components/DashboardView';
 import { MarketsView } from './components/MarketsView';
 import { PortfolioView } from './components/PortfolioView';
+import { AiAnalystView } from './components/AiAnalystView';
+import { AiSettingsModal } from './components/AiSettingsModal';
 import { AssetFormModal, AssetFormPrefill } from './components/AssetFormModal';
 import { NewsReaderDrawer } from './components/NewsReaderDrawer';
 import { WatchlistModal } from './components/WatchlistModal';
@@ -31,6 +36,13 @@ export default function App() {
 
   const [fx, setFx] = useState<FxSummaryResponse | null>(null);
   const [portfolio, setPortfolio] = useState<PortfolioSummary | null>(null);
+
+  // AI Analyst State
+  const [aiSettings, setAiSettings] = useState<AiSettingsResponse | null>(null);
+  const [investorProfile, setInvestorProfile] = useState<InvestorProfileComputed | null>(null);
+  const [aiBriefing, setAiBriefing] = useState<AiBriefingReport | null>(null);
+  const [aiBriefingLoading, setAiBriefingLoading] = useState(false);
+  const [aiSettingsModalOpen, setAiSettingsModalOpen] = useState(false);
 
   // Multiple watchlists state
   const [watchlists, setWatchlists] = useState<WatchlistGroup[]>([]);
@@ -63,6 +75,27 @@ export default function App() {
       return items;
     } finally {
       setWatchlistLoading(false);
+    }
+  }, []);
+
+  const loadAiData = useCallback(async (forceGenerate = false) => {
+    setAiBriefingLoading(true);
+    try {
+      const [settingsRes, profileRes] = await Promise.all([
+        api.getAiSettings(),
+        api.getInvestorProfile(),
+      ]);
+      setAiSettings(settingsRes);
+      setInvestorProfile(profileRes);
+
+      const briefingRes = forceGenerate
+        ? await api.generateAiBriefing(true)
+        : await api.getAiBriefing();
+      setAiBriefing(briefingRes);
+    } catch {
+      /* non-fatal */
+    } finally {
+      setAiBriefingLoading(false);
     }
   }, []);
 
@@ -104,6 +137,9 @@ export default function App() {
             return null;
           });
         }
+
+        // Load AI profile + briefing asynchronously so main dashboard never blocks
+        loadAiData(false);
       } catch {
         setBackendOnline(false);
       } finally {
@@ -111,7 +147,7 @@ export default function App() {
         setIsRefreshing(false);
       }
     },
-    [activeWatchlistId, loadWatchlistItems],
+    [activeWatchlistId, loadWatchlistItems, loadAiData],
   );
 
   useEffect(() => {
@@ -173,6 +209,13 @@ export default function App() {
   const handleSelectAsset = (asset: SelectedAssetRef) => {
     setSelectedAsset(asset);
     setActiveTab('markets');
+    // Track user interest for AI investor profiling
+    api.trackActivity({
+      event_type: 'view_asset',
+      symbol: asset.symbol,
+      category: asset.category,
+      detail: { name: asset.name || '' },
+    });
   };
 
   const handleAddWatchlist = async (
@@ -231,6 +274,7 @@ export default function App() {
     await api.deletePortfolioItem(id);
     const updated = await api.getPortfolioSummary(false);
     setPortfolio(updated);
+    api.getInvestorProfile().then(setInvestorProfile).catch(() => undefined);
   };
 
   const openCreateModal = (prefill?: AssetFormPrefill) => {
@@ -296,6 +340,8 @@ export default function App() {
                 {activeTab === 'dashboard' && (
                   <DashboardView
                     portfolio={portfolio}
+                    briefing={aiBriefing}
+                    briefingLoading={aiBriefingLoading}
                     watchlists={watchlists}
                     activeWatchlistId={activeWatchlistId}
                     watchlist={watchlist}
@@ -308,6 +354,8 @@ export default function App() {
                     onOpenAddPortfolio={() => openCreateModal()}
                     onGoPortfolio={() => setActiveTab('portfolio')}
                     onGoMarkets={() => setActiveTab('markets')}
+                    onGoAi={() => setActiveTab('ai')}
+                    onRefreshBriefing={() => loadAiData(true)}
                   />
                 )}
 
@@ -321,7 +369,15 @@ export default function App() {
                     onSelectWatchlist={handleSelectWatchlist}
                     onOpenCreateWatchlist={openCreateWatchlistModal}
                     onOpenEditWatchlist={openEditWatchlistModal}
-                    onSelectAsset={(asset) => setSelectedAsset(asset)}
+                    onSelectAsset={(asset) => {
+                      setSelectedAsset(asset);
+                      api.trackActivity({
+                        event_type: 'view_asset',
+                        symbol: asset.symbol,
+                        category: asset.category,
+                        detail: { name: asset.name || '' },
+                      });
+                    }}
                     onAddWatchlist={handleAddWatchlist}
                     onRemoveWatchlist={handleRemoveWatchlist}
                     onToggleInWatchlist={handleToggleInWatchlist}
@@ -339,6 +395,23 @@ export default function App() {
                     onSelectAsset={handleSelectAsset}
                   />
                 )}
+
+                {activeTab === 'ai' && (
+                  <AiAnalystView
+                    briefing={aiBriefing}
+                    briefingLoading={aiBriefingLoading}
+                    aiSettings={aiSettings}
+                    profile={investorProfile}
+                    onGenerateBriefing={() => loadAiData(true)}
+                    onOpenSettings={() => setAiSettingsModalOpen(true)}
+                    onProfileUpdated={(updated) => setInvestorProfile(updated)}
+                    onSelectAsset={handleSelectAsset}
+                    onAddWatchlist={async (sym, cat) => {
+                      await handleAddWatchlist(sym, cat);
+                    }}
+                    onOpenArticle={(item) => setActiveNewsItem(item)}
+                  />
+                )}
               </>
             )}
           </div>
@@ -354,6 +427,7 @@ export default function App() {
         onSaved={async () => {
           const updated = await api.getPortfolioSummary(false);
           setPortfolio(updated);
+          api.getInvestorProfile().then(setInvestorProfile).catch(() => undefined);
         }}
       />
 
@@ -366,6 +440,14 @@ export default function App() {
         onCreate={handleCreateWatchlist}
         onUpdate={handleUpdateWatchlist}
         onDelete={handleDeleteWatchlist}
+      />
+
+      {/* Multi-Provider AI Settings Modal */}
+      <AiSettingsModal
+        open={aiSettingsModalOpen}
+        settings={aiSettings}
+        onClose={() => setAiSettingsModalOpen(false)}
+        onSaved={(updated) => setAiSettings(updated)}
       />
 
       {/* Slide-over In-App News Reader */}

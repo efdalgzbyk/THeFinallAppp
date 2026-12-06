@@ -133,6 +133,53 @@ def init_db() -> None:
                 fallback_note TEXT,
                 updated_at TEXT NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS ai_settings (
+                id INTEGER PRIMARY KEY CHECK(id = 1),
+                provider TEXT NOT NULL DEFAULT 'gemini',
+                api_key TEXT NOT NULL DEFAULT '',
+                base_url TEXT NOT NULL DEFAULT '',
+                model TEXT NOT NULL DEFAULT 'gemini-4-hydrogen',
+                use_google_search INTEGER NOT NULL DEFAULT 1,
+                updated_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS investor_profile (
+                id INTEGER PRIMARY KEY CHECK(id = 1),
+                risk_tolerance TEXT NOT NULL DEFAULT 'moderate',
+                horizon TEXT NOT NULL DEFAULT 'long',
+                primary_goal TEXT NOT NULL DEFAULT 'balanced',
+                preferred_markets_json TEXT NOT NULL DEFAULT '["BIST","US","TEFAS","CASH_GOLD"]',
+                custom_notes TEXT NOT NULL DEFAULT '',
+                updated_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS user_activity (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                event_type TEXT NOT NULL,
+                symbol TEXT,
+                category TEXT,
+                detail_json TEXT NOT NULL DEFAULT '{}',
+                created_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS ai_reports (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                report_type TEXT NOT NULL DEFAULT 'full_briefing',
+                provider TEXT NOT NULL,
+                model TEXT NOT NULL,
+                report_json TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS ai_chat_messages (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                role TEXT NOT NULL CHECK(role IN ('user', 'assistant')),
+                content TEXT NOT NULL,
+                provider TEXT NOT NULL DEFAULT '',
+                model TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL
+            );
             """
         )
         _migrate_watchlists_if_needed(conn)
@@ -655,3 +702,237 @@ def upsert_article_cache(
                 ts,
             ),
         )
+
+
+# ---- AI Settings, Investor Profile, Activity, Reports & Chat ----
+
+def get_ai_settings() -> Dict[str, Any]:
+    with get_conn() as conn:
+        row = conn.execute("SELECT * FROM ai_settings WHERE id = 1").fetchone()
+        if row:
+            d = dict(row)
+            d["use_google_search"] = bool(d["use_google_search"])
+            return d
+        now = utc_now_iso()
+        conn.execute(
+            """
+            INSERT INTO ai_settings (id, provider, api_key, base_url, model, use_google_search, updated_at)
+            VALUES (1, 'gemini', '', '', 'gemini-4-hydrogen', 1, ?)
+            """,
+            (now,),
+        )
+        return {
+            "id": 1,
+            "provider": "gemini",
+            "api_key": "",
+            "base_url": "",
+            "model": "gemini-4-hydrogen",
+            "use_google_search": True,
+            "updated_at": now,
+        }
+
+
+def save_ai_settings(
+    provider: str,
+    model: str,
+    base_url: str = "",
+    api_key: Optional[str] = None,
+    use_google_search: bool = True,
+) -> Dict[str, Any]:
+    current = get_ai_settings()
+    final_key = current["api_key"] if api_key is None else api_key.strip()
+    now = utc_now_iso()
+    with get_conn() as conn:
+        conn.execute(
+            """
+            INSERT INTO ai_settings (id, provider, api_key, base_url, model, use_google_search, updated_at)
+            VALUES (1, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                provider = excluded.provider,
+                api_key = excluded.api_key,
+                base_url = excluded.base_url,
+                model = excluded.model,
+                use_google_search = excluded.use_google_search,
+                updated_at = excluded.updated_at
+            """,
+            (provider, final_key, base_url.strip(), model.strip(), 1 if use_google_search else 0, now),
+        )
+    return get_ai_settings()
+
+
+def get_investor_profile() -> Dict[str, Any]:
+    with get_conn() as conn:
+        row = conn.execute("SELECT * FROM investor_profile WHERE id = 1").fetchone()
+        if row:
+            d = dict(row)
+            d["preferred_markets"] = json.loads(d.pop("preferred_markets_json", '["BIST","US","TEFAS","CASH_GOLD"]') or "[]")
+            return d
+        now = utc_now_iso()
+        default_markets = ["BIST", "US", "TEFAS", "CASH_GOLD"]
+        conn.execute(
+            """
+            INSERT INTO investor_profile
+                (id, risk_tolerance, horizon, primary_goal, preferred_markets_json, custom_notes, updated_at)
+            VALUES (1, 'moderate', 'long', 'balanced', ?, '', ?)
+            """,
+            (json.dumps(default_markets), now),
+        )
+        return {
+            "id": 1,
+            "risk_tolerance": "moderate",
+            "horizon": "long",
+            "primary_goal": "balanced",
+            "preferred_markets": default_markets,
+            "custom_notes": "",
+            "updated_at": now,
+        }
+
+
+def save_investor_profile(
+    risk_tolerance: str,
+    horizon: str,
+    primary_goal: str,
+    preferred_markets: List[str],
+    custom_notes: str = "",
+) -> Dict[str, Any]:
+    now = utc_now_iso()
+    with get_conn() as conn:
+        conn.execute(
+            """
+            INSERT INTO investor_profile
+                (id, risk_tolerance, horizon, primary_goal, preferred_markets_json, custom_notes, updated_at)
+            VALUES (1, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                risk_tolerance = excluded.risk_tolerance,
+                horizon = excluded.horizon,
+                primary_goal = excluded.primary_goal,
+                preferred_markets_json = excluded.preferred_markets_json,
+                custom_notes = excluded.custom_notes,
+                updated_at = excluded.updated_at
+            """,
+            (
+                risk_tolerance,
+                horizon,
+                primary_goal,
+                json.dumps(preferred_markets),
+                custom_notes.strip(),
+                now,
+            ),
+        )
+    return get_investor_profile()
+
+
+def log_user_activity(
+    event_type: str,
+    symbol: Optional[str] = None,
+    category: Optional[str] = None,
+    detail: Optional[Dict[str, Any]] = None,
+) -> None:
+    now = utc_now_iso()
+    with get_conn() as conn:
+        conn.execute(
+            """
+            INSERT INTO user_activity (event_type, symbol, category, detail_json, created_at)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (event_type, symbol, category, json.dumps(detail or {}, ensure_ascii=False), now),
+        )
+        # Keep activity log lean (last 300 events)
+        conn.execute(
+            """
+            DELETE FROM user_activity
+            WHERE id NOT IN (SELECT id FROM user_activity ORDER BY id DESC LIMIT 300)
+            """
+        )
+
+
+def list_user_activity(limit: int = 80) -> List[Dict[str, Any]]:
+    with get_conn() as conn:
+        rows = conn.execute(
+            "SELECT * FROM user_activity ORDER BY id DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
+        out = []
+        for r in rows:
+            d = dict(r)
+            d["detail"] = json.loads(d.pop("detail_json", "{}") or "{}")
+            out.append(d)
+        return out
+
+
+def save_ai_report(
+    provider: str,
+    model: str,
+    report: Dict[str, Any],
+    report_type: str = "full_briefing",
+) -> Dict[str, Any]:
+    now = utc_now_iso()
+    with get_conn() as conn:
+        cur = conn.execute(
+            """
+            INSERT INTO ai_reports (report_type, provider, model, report_json, created_at)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (report_type, provider, model, json.dumps(report, ensure_ascii=False), now),
+        )
+        conn.execute(
+            """
+            DELETE FROM ai_reports
+            WHERE report_type = ?
+              AND id NOT IN (SELECT id FROM ai_reports WHERE report_type = ? ORDER BY id DESC LIMIT 10)
+            """,
+            (report_type, report_type),
+        )
+        return {
+            "id": cur.lastrowid,
+            "report_type": report_type,
+            "provider": provider,
+            "model": model,
+            "report": report,
+            "created_at": now,
+        }
+
+
+def get_latest_ai_report(report_type: str = "full_briefing") -> Optional[Dict[str, Any]]:
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT * FROM ai_reports WHERE report_type = ? ORDER BY id DESC LIMIT 1",
+            (report_type,),
+        ).fetchone()
+        if not row:
+            return None
+        d = dict(row)
+        d["report"] = json.loads(d.pop("report_json", "{}") or "{}")
+        return d
+
+
+def list_ai_chat_messages(limit: int = 40) -> List[Dict[str, Any]]:
+    with get_conn() as conn:
+        rows = conn.execute(
+            """
+            SELECT * FROM (
+                SELECT * FROM ai_chat_messages ORDER BY id DESC LIMIT ?
+            ) ORDER BY id ASC
+            """,
+            (limit,),
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+
+def append_ai_chat_message(role: str, content: str, provider: str = "", model: str = "") -> Dict[str, Any]:
+    now = utc_now_iso()
+    with get_conn() as conn:
+        cur = conn.execute(
+            """
+            INSERT INTO ai_chat_messages (role, content, provider, model, created_at)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (role, content, provider, model, now),
+        )
+        row = conn.execute("SELECT * FROM ai_chat_messages WHERE id = ?", (cur.lastrowid,)).fetchone()
+        return dict(row)
+
+
+def clear_ai_chat_messages() -> None:
+    with get_conn() as conn:
+        conn.execute("DELETE FROM ai_chat_messages")

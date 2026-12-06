@@ -31,6 +31,7 @@ def create_portfolio_item(payload: PortfolioCreate):
         currency=currency,
         notes=payload.notes,
     )
+    db.log_user_activity("add_portfolio", symbol=norm_symbol, category=payload.category, detail={"name": name})
     return created
 
 

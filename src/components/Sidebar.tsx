@@ -5,6 +5,7 @@ import {
   LayoutDashboard,
   Newspaper,
   RefreshCw,
+  Sparkles,
   Wifi,
   WifiOff,
 } from 'lucide-react';
@@ -25,6 +26,7 @@ const NAV_ITEMS: { id: NavTab; label: string; icon: React.ComponentType<{ classN
   { id: 'dashboard', label: 'Genel Bakış', icon: LayoutDashboard },
   { id: 'markets', label: 'Piyasalar & Haberler', icon: Newspaper },
   { id: 'portfolio', label: 'Portföyüm', icon: Briefcase },
+  { id: 'ai', label: 'AI Analist', icon: Sparkles },
 ];
 
 export const Sidebar: React.FC<SidebarProps> = ({

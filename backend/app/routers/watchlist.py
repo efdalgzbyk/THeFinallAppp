@@ -31,6 +31,7 @@ def create_watchlist_group(payload: WatchlistGroupCreate):
         raise HTTPException(status_code=400, detail="Liste adı boş olamaz.")
     try:
         created = db.create_watchlist(clean, payload.color)
+        db.log_user_activity("create_watchlist", detail={"name": clean})
         return WatchlistGroup(**created)
     except sqlite3.IntegrityError:
         raise HTTPException(status_code=400, detail="Bu isimde bir takip listesi zaten var.")
@@ -136,6 +137,7 @@ def add_watchlist(payload: WatchlistCreate):
         name = validation.name or market_service.display_symbol(norm_sym, payload.category)
 
     created = db.add_watchlist_item(norm_sym, name, payload.category, list_id=target_list_id)
+    db.log_user_activity("add_watchlist", symbol=norm_sym, category=payload.category, detail={"list_id": target_list_id})
     try:
         q = market_service.get_quote(norm_sym, payload.category, force_refresh=False)
         return WatchlistItemResponse(

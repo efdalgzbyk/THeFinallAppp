@@ -6,6 +6,8 @@ import {
   Pencil,
   PieChart as PieChartIcon,
   Plus,
+  RefreshCw,
+  Sparkles,
   TrendingDown,
   TrendingUp,
   Wallet,
@@ -20,6 +22,7 @@ import {
   formatTimeShort,
 } from '../lib/format';
 import {
+  AiBriefingReport,
   PortfolioSummary,
   SelectedAssetRef,
   WatchlistCategory,
@@ -30,6 +33,8 @@ import { Sparkline } from './Sparkline';
 
 interface DashboardViewProps {
   portfolio: PortfolioSummary | null;
+  briefing: AiBriefingReport | null;
+  briefingLoading: boolean;
   watchlists: WatchlistGroup[];
   activeWatchlistId: number | null;
   watchlist: WatchlistItem[];
@@ -42,10 +47,14 @@ interface DashboardViewProps {
   onOpenAddPortfolio: () => void;
   onGoPortfolio: () => void;
   onGoMarkets: () => void;
+  onGoAi: () => void;
+  onRefreshBriefing: () => void;
 }
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
   portfolio,
+  briefing,
+  briefingLoading,
   watchlists,
   activeWatchlistId,
   watchlist,
@@ -58,6 +67,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onOpenAddPortfolio,
   onGoPortfolio,
   onGoMarkets,
+  onGoAi,
+  onRefreshBriefing,
 }) => {
   const [watchFilter, setWatchFilter] = useState<'ALL' | WatchlistCategory>('ALL');
 
@@ -211,6 +222,91 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         </div>
       </div>
+
+      {/* AI Daily Briefing Card */}
+      <section className="rounded-2xl bg-gradient-to-r from-surface-900 via-surface-900 to-emerald-950/25 border border-emerald-500/20 p-5">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="space-y-1.5 flex-1 min-w-[260px]">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-300">
+                <Sparkles className="w-4 h-4 text-emerald-400" />
+                <span>AI Günlük Brifing</span>
+              </span>
+              {briefing && (
+                <>
+                  <span className="px-2 py-0.5 rounded-full bg-white/[0.06] text-slate-300 text-[11px]">
+                    {briefing.investor_persona}
+                  </span>
+                  <span className="text-slate-500 text-[11px]">
+                    Sağlık: <strong className="text-emerald-400">{briefing.health_score}/100</strong> •{' '}
+                    {briefing.provider_used}
+                  </span>
+                </>
+              )}
+            </div>
+
+            {briefingLoading && !briefing ? (
+              <div className="h-5 w-80 rounded bg-white/[0.05] animate-pulse mt-2" />
+            ) : briefing ? (
+              <>
+                <h2 className="text-base font-semibold text-white">{briefing.headline}</h2>
+                <p className="text-xs text-slate-300 leading-relaxed max-w-3xl">
+                  {briefing.executive_summary}
+                </p>
+
+                {/* Quick Recommendation Preview Pills */}
+                {briefing.recommendations.length > 0 && (
+                  <div className="pt-2 flex flex-wrap items-center gap-2">
+                    <span className="text-[11px] text-slate-400">Profilinize uygun öne çıkanlar:</span>
+                    {briefing.recommendations.slice(0, 3).map((rec) => {
+                      const disp = rec.symbol.replace('.IS', '');
+                      return (
+                        <button
+                          key={rec.symbol}
+                          onClick={() =>
+                            onSelectAsset({
+                              symbol: rec.symbol,
+                              display_symbol: disp,
+                              name: rec.name,
+                              category: rec.category,
+                            })
+                          }
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-surface-850 hover:bg-surface-800 border border-white/[0.07] text-xs transition-colors"
+                        >
+                          <span className="font-semibold text-white">{disp}</span>
+                          <span className="text-[10px] text-emerald-400">%{rec.fit_score}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </>
+            ) : (
+              <p className="text-xs text-slate-400">
+                Portföy analizi, piyasa radarı ve hisse önerilerini görüntülemek için AI Analist&rsquo;i açın.
+              </p>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              onClick={onRefreshBriefing}
+              disabled={briefingLoading}
+              className="p-2 rounded-xl bg-surface-850 hover:bg-surface-800 border border-white/[0.07] text-slate-300 transition-colors disabled:opacity-50"
+              title="Brifingi yenile"
+            >
+              <RefreshCw className={`w-4 h-4 ${briefingLoading ? 'animate-spin text-emerald-400' : ''}`} />
+            </button>
+            <button
+              onClick={onGoAi}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 text-xs font-semibold transition-colors"
+            >
+              <span>AI Analist&rsquo;i Aç</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      </section>
 
       {/* Main Content Grid: Allocation Donut + Watchlist */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">

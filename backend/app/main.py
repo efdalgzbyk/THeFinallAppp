@@ -5,7 +5,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from .database import init_db
-from .routers import market, news, portfolio, watchlist
+from .routers import ai, market, news, portfolio, watchlist
 from .seed import seed_initial_data
 
 logging.basicConfig(
@@ -39,6 +39,7 @@ app.include_router(market.router)
 app.include_router(portfolio.router)
 app.include_router(watchlist.router)
 app.include_router(news.router)
+app.include_router(ai.router)
 
 
 @app.get("/api/health")

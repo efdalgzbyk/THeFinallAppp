@@ -2,7 +2,7 @@ export type AssetCategory = 'BIST' | 'US' | 'TEFAS' | 'CASH_GOLD';
 export type WatchlistCategory = 'BIST' | 'US' | 'TEFAS';
 export type CurrencyCode = 'TRY' | 'USD' | 'EUR';
 export type HistoryRange = '1D' | '1W' | '1M' | '6M' | '1Y';
-export type NavTab = 'dashboard' | 'markets' | 'portfolio';
+export type NavTab = 'dashboard' | 'markets' | 'portfolio' | 'ai';
 
 export interface SelectedAssetRef {
   symbol: string;
@@ -200,6 +200,123 @@ export interface ArticleDetailResponse {
   lead_image?: string | null;
   extraction_ok: boolean;
   fallback_note?: string | null;
+}
+
+// ---- AI Analyst, Investor Profile & Chat Types ----
+
+export type AiProvider = 'gemini' | 'openai' | 'ollama';
+export type RiskTolerance = 'conservative' | 'moderate' | 'aggressive';
+export type InvestHorizon = 'short' | 'medium' | 'long';
+export type InvestGoal = 'growth' | 'income' | 'fx_hedge' | 'balanced';
+
+export interface AiSettingsResponse {
+  provider: AiProvider;
+  model: string;
+  base_url: string;
+  has_api_key: boolean;
+  api_key_masked: string;
+  use_google_search: boolean;
+  updated_at: string;
+  effective_mode: string;
+}
+
+export interface AiTestResponse {
+  ok: boolean;
+  provider: string;
+  model: string;
+  message: string;
+}
+
+export interface ObservedInterest {
+  symbol: string;
+  category: string;
+  count: number;
+}
+
+export interface InvestorProfileComputed {
+  risk_tolerance: RiskTolerance;
+  horizon: InvestHorizon;
+  primary_goal: InvestGoal;
+  preferred_markets: AssetCategory[];
+  custom_notes: string;
+  persona_title: string;
+  persona_summary: string;
+  risk_score: number;
+  diversification_score: number;
+  fx_exposure_percent: number;
+  top_concentration_symbol?: string | null;
+  top_concentration_percent: number;
+  observed_interests: ObservedInterest[];
+  recent_activity_count: number;
+  watchlist_themes: string[];
+  updated_at: string;
+}
+
+export interface MarketBenchmarkItem {
+  symbol: string;
+  label: string;
+  price: number;
+  change_percent: number;
+  currency: string;
+}
+
+export interface PortfolioHighlight {
+  symbol: string;
+  action: 'TUT' | 'DENGELE' | 'IZLE' | 'FIRSAT';
+  note: string;
+}
+
+export interface MarketRadarItem {
+  title: string;
+  impact: 'positive' | 'negative' | 'neutral';
+  scope: string;
+  portfolio_effect: string;
+  related_symbols: string[];
+  source?: string | null;
+  url?: string | null;
+}
+
+export interface StockRecommendation {
+  symbol: string;
+  name: string;
+  category: WatchlistCategory;
+  fit_score: number;
+  theme: string;
+  rationale: string;
+  risk_note: string;
+}
+
+export interface AiBriefingReport {
+  generated_at: string;
+  provider_used: string;
+  model_used: string;
+  is_llm_generated: boolean;
+  headline: string;
+  executive_summary: string;
+  health_score: number;
+  investor_persona: string;
+  portfolio_strengths: string[];
+  portfolio_risks: string[];
+  portfolio_highlights: PortfolioHighlight[];
+  market_pulse_summary: string;
+  market_benchmarks: MarketBenchmarkItem[];
+  market_radar: MarketRadarItem[];
+  recommendations: StockRecommendation[];
+  disclaimer: string;
+}
+
+export interface AiChatMessage {
+  id: number;
+  role: 'user' | 'assistant';
+  content: string;
+  provider: string;
+  model: string;
+  created_at: string;
+}
+
+export interface AiChatResponse {
+  user_message: AiChatMessage;
+  assistant_message: AiChatMessage;
 }
 
 declare global {

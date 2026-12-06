@@ -2,6 +2,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Query
 
+from .. import database as db
 from ..models import ArticleDetailResponse, AssetCategory, NewsFeedResponse
 from ..services import news_service
 
@@ -25,7 +26,13 @@ def get_article(
     source: str = Query(""),
     published_at: str = Query(""),
     summary: str = Query(""),
+    symbol: str = Query(""),
 ):
+    db.log_user_activity(
+        "read_news",
+        symbol=symbol or None,
+        detail={"title": title[:120], "source": source},
+    )
     return news_service.get_article_content(
         url=url,
         title=title,
