@@ -1,0 +1,657 @@
+import hashlib
+import json
+import sqlite3
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from typing import Any, Dict, Generator, List, Optional
+
+from .config import DB_PATH
+
+
+def utc_now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def parse_iso_age_seconds(iso_str: Optional[str]) -> float:
+    if not iso_str:
+        return 1e9
+    try:
+        dt = datetime.fromisoformat(iso_str.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return (datetime.now(timezone.utc) - dt).total_seconds()
+    except Exception:
+        return 1e9
+
+
+@contextmanager
+def get_conn() -> Generator[sqlite3.Connection, None, None]:
+    conn = sqlite3.connect(str(DB_PATH), timeout=15, check_same_thread=False)
+    conn.row_factory = sqlite3.Row
+    try:
+        conn.execute("PRAGMA journal_mode=WAL;")
+        conn.execute("PRAGMA foreign_keys=ON;")
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def init_db() -> None:
+    with get_conn() as conn:
+        conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS app_meta (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS portfolio_items (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                symbol TEXT NOT NULL,
+                name TEXT NOT NULL,
+                category TEXT NOT NULL CHECK(category IN ('BIST', 'US', 'TEFAS', 'CASH_GOLD')),
+                quantity REAL NOT NULL,
+                avg_cost REAL NOT NULL,
+                currency TEXT NOT NULL DEFAULT 'TRY',
+                notes TEXT,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS watchlists (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL UNIQUE,
+                color TEXT NOT NULL DEFAULT '#10B981',
+                sort_order INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS watchlist_items (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                list_id INTEGER NOT NULL DEFAULT 1,
+                symbol TEXT NOT NULL,
+                name TEXT NOT NULL,
+                category TEXT NOT NULL CHECK(category IN ('BIST', 'US', 'TEFAS')),
+                sort_order INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL,
+                UNIQUE(list_id, symbol),
+                FOREIGN KEY (list_id) REFERENCES watchlists(id) ON DELETE CASCADE
+            );
+
+            CREATE TABLE IF NOT EXISTS price_cache (
+                symbol TEXT PRIMARY KEY,
+                category TEXT NOT NULL,
+                name TEXT NOT NULL,
+                price REAL NOT NULL,
+                prev_close REAL NOT NULL,
+                change_amount REAL NOT NULL,
+                change_percent REAL NOT NULL,
+                currency TEXT NOT NULL,
+                sparkline_json TEXT NOT NULL DEFAULT '[]',
+                extra_json TEXT NOT NULL DEFAULT '{}',
+                updated_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS history_cache (
+                symbol TEXT NOT NULL,
+                range_key TEXT NOT NULL,
+                currency TEXT NOT NULL DEFAULT 'TRY',
+                data_json TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (symbol, range_key)
+            );
+
+            CREATE TABLE IF NOT EXISTS fx_cache (
+                pair TEXT PRIMARY KEY,
+                label TEXT NOT NULL,
+                price REAL NOT NULL,
+                change_percent REAL NOT NULL DEFAULT 0.0,
+                currency TEXT NOT NULL DEFAULT 'TRY',
+                updated_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS news_cache (
+                query_key TEXT PRIMARY KEY,
+                items_json TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS article_cache (
+                url_hash TEXT PRIMARY KEY,
+                url TEXT NOT NULL,
+                resolved_url TEXT NOT NULL,
+                title TEXT NOT NULL,
+                source TEXT NOT NULL,
+                published_at TEXT NOT NULL,
+                paragraphs_json TEXT NOT NULL,
+                lead_image TEXT,
+                extraction_ok INTEGER NOT NULL DEFAULT 1,
+                fallback_note TEXT,
+                updated_at TEXT NOT NULL
+            );
+            """
+        )
+        _migrate_watchlists_if_needed(conn)
+
+
+def _migrate_watchlists_if_needed(conn: sqlite3.Connection) -> None:
+    """Safely migrate legacy single-watchlist table to multi-watchlist schema."""
+    now = utc_now_iso()
+    existing_lists = conn.execute("SELECT id FROM watchlists ORDER BY sort_order ASC, id ASC").fetchall()
+    if not existing_lists:
+        cur = conn.execute(
+            "INSERT INTO watchlists (name, color, sort_order, created_at) VALUES (?, ?, ?, ?)",
+            ("Genel Takip", "#10B981", 0, now),
+        )
+        default_list_id = cur.lastrowid
+    else:
+        default_list_id = existing_lists[0]["id"]
+
+    cols = [r["name"] for r in conn.execute("PRAGMA table_info(watchlist_items)").fetchall()]
+    if "list_id" not in cols:
+        conn.execute("ALTER TABLE watchlist_items RENAME TO watchlist_items_legacy")
+        conn.execute(
+            """
+            CREATE TABLE watchlist_items (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                list_id INTEGER NOT NULL,
+                symbol TEXT NOT NULL,
+                name TEXT NOT NULL,
+                category TEXT NOT NULL CHECK(category IN ('BIST', 'US', 'TEFAS')),
+                sort_order INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL,
+                UNIQUE(list_id, symbol),
+                FOREIGN KEY (list_id) REFERENCES watchlists(id) ON DELETE CASCADE
+            )
+            """
+        )
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO watchlist_items (list_id, symbol, name, category, sort_order, created_at)
+            SELECT ?, symbol, name, category, sort_order, created_at
+            FROM watchlist_items_legacy
+            """,
+            (default_list_id,),
+        )
+        conn.execute("DROP TABLE watchlist_items_legacy")
+
+
+# ---- Meta helpers ----
+
+def get_meta(key: str) -> Optional[str]:
+    with get_conn() as conn:
+        row = conn.execute("SELECT value FROM app_meta WHERE key = ?", (key,)).fetchone()
+        return row["value"] if row else None
+
+
+def set_meta(key: str, value: str) -> None:
+    with get_conn() as conn:
+        conn.execute(
+            "INSERT INTO app_meta (key, value) VALUES (?, ?) "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (key, value),
+        )
+
+
+# ---- Portfolio CRUD ----
+
+def list_portfolio_items() -> List[Dict[str, Any]]:
+    with get_conn() as conn:
+        rows = conn.execute(
+            "SELECT * FROM portfolio_items ORDER BY category ASC, symbol ASC, id ASC"
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+
+def get_portfolio_item(item_id: int) -> Optional[Dict[str, Any]]:
+    with get_conn() as conn:
+        row = conn.execute("SELECT * FROM portfolio_items WHERE id = ?", (item_id,)).fetchone()
+        return dict(row) if row else None
+
+
+def create_portfolio_item(
+    symbol: str,
+    name: str,
+    category: str,
+    quantity: float,
+    avg_cost: float,
+    currency: str,
+    notes: Optional[str] = None,
+) -> Dict[str, Any]:
+    now = utc_now_iso()
+    with get_conn() as conn:
+        cur = conn.execute(
+            """
+            INSERT INTO portfolio_items
+                (symbol, name, category, quantity, avg_cost, currency, notes, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (symbol, name, category, quantity, avg_cost, currency, notes, now, now),
+        )
+        row = conn.execute("SELECT * FROM portfolio_items WHERE id = ?", (cur.lastrowid,)).fetchone()
+        return dict(row)
+
+
+def update_portfolio_item(item_id: int, fields: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    if not fields:
+        return get_portfolio_item(item_id)
+    fields = {k: v for k, v in fields.items() if v is not None}
+    fields["updated_at"] = utc_now_iso()
+    set_clause = ", ".join(f"{k} = ?" for k in fields.keys())
+    values = list(fields.values()) + [item_id]
+    with get_conn() as conn:
+        conn.execute(f"UPDATE portfolio_items SET {set_clause} WHERE id = ?", values)
+        row = conn.execute("SELECT * FROM portfolio_items WHERE id = ?", (item_id,)).fetchone()
+        return dict(row) if row else None
+
+
+def delete_portfolio_item(item_id: int) -> bool:
+    with get_conn() as conn:
+        cur = conn.execute("DELETE FROM portfolio_items WHERE id = ?", (item_id,))
+        return cur.rowcount > 0
+
+
+# ---- Watchlists & Items CRUD ----
+
+def get_default_watchlist_id() -> int:
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT id FROM watchlists ORDER BY sort_order ASC, id ASC LIMIT 1"
+        ).fetchone()
+        if row:
+            return int(row["id"])
+        cur = conn.execute(
+            "INSERT INTO watchlists (name, color, sort_order, created_at) VALUES (?, ?, ?, ?)",
+            ("Genel Takip", "#10B981", 0, utc_now_iso()),
+        )
+        return int(cur.lastrowid)
+
+
+def list_watchlists() -> List[Dict[str, Any]]:
+    with get_conn() as conn:
+        rows = conn.execute(
+            """
+            SELECT w.*, COUNT(wi.id) AS item_count
+            FROM watchlists w
+            LEFT JOIN watchlist_items wi ON wi.list_id = w.id
+            GROUP BY w.id
+            ORDER BY w.sort_order ASC, w.id ASC
+            """
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+
+def get_watchlist(list_id: int) -> Optional[Dict[str, Any]]:
+    with get_conn() as conn:
+        row = conn.execute(
+            """
+            SELECT w.*, COUNT(wi.id) AS item_count
+            FROM watchlists w
+            LEFT JOIN watchlist_items wi ON wi.list_id = w.id
+            WHERE w.id = ?
+            GROUP BY w.id
+            """,
+            (list_id,),
+        ).fetchone()
+        return dict(row) if row else None
+
+
+def create_watchlist(name: str, color: str = "#10B981") -> Dict[str, Any]:
+    clean_name = name.strip()
+    now = utc_now_iso()
+    with get_conn() as conn:
+        max_order = conn.execute("SELECT COALESCE(MAX(sort_order), -1) FROM watchlists").fetchone()[0]
+        cur = conn.execute(
+            "INSERT INTO watchlists (name, color, sort_order, created_at) VALUES (?, ?, ?, ?)",
+            (clean_name, color, max_order + 1, now),
+        )
+        row = conn.execute("SELECT * FROM watchlists WHERE id = ?", (cur.lastrowid,)).fetchone()
+        d = dict(row)
+        d["item_count"] = 0
+        return d
+
+
+def update_watchlist(list_id: int, name: Optional[str] = None, color: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    fields: Dict[str, Any] = {}
+    if name is not None:
+        fields["name"] = name.strip()
+    if color is not None:
+        fields["color"] = color.strip()
+    if not fields:
+        return get_watchlist(list_id)
+    set_clause = ", ".join(f"{k} = ?" for k in fields.keys())
+    values = list(fields.values()) + [list_id]
+    with get_conn() as conn:
+        conn.execute(f"UPDATE watchlists SET {set_clause} WHERE id = ?", values)
+    return get_watchlist(list_id)
+
+
+def delete_watchlist(list_id: int) -> bool:
+    with get_conn() as conn:
+        count = conn.execute("SELECT COUNT(*) FROM watchlists").fetchone()[0]
+        if count <= 1:
+            raise ValueError("En az bir takip listesi bulunmalıdır.")
+        cur = conn.execute("DELETE FROM watchlists WHERE id = ?", (list_id,))
+        return cur.rowcount > 0
+
+
+def list_watchlist_items(list_id: Optional[int] = None) -> List[Dict[str, Any]]:
+    with get_conn() as conn:
+        if list_id is None:
+            rows = conn.execute(
+                "SELECT * FROM watchlist_items ORDER BY sort_order ASC, id ASC"
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT * FROM watchlist_items WHERE list_id = ? ORDER BY sort_order ASC, id ASC",
+                (list_id,),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+
+def get_symbol_watchlist_ids(symbol: str) -> List[int]:
+    clean = symbol.strip().upper()
+    candidates = [clean]
+    if not clean.endswith(".IS"):
+        candidates.append(f"{clean}.IS")
+    else:
+        candidates.append(clean[:-3])
+    placeholders = ",".join("?" for _ in candidates)
+    with get_conn() as conn:
+        rows = conn.execute(
+            f"SELECT DISTINCT list_id FROM watchlist_items WHERE symbol IN ({placeholders})",
+            candidates,
+        ).fetchall()
+        return [int(r["list_id"]) for r in rows]
+
+
+def add_watchlist_item(
+    symbol: str,
+    name: str,
+    category: str,
+    list_id: Optional[int] = None,
+) -> Dict[str, Any]:
+    target_list_id = list_id if list_id is not None else get_default_watchlist_id()
+    now = utc_now_iso()
+    with get_conn() as conn:
+        existing = conn.execute(
+            "SELECT * FROM watchlist_items WHERE list_id = ? AND symbol = ?",
+            (target_list_id, symbol),
+        ).fetchone()
+        if existing:
+            return dict(existing)
+        max_order = conn.execute(
+            "SELECT COALESCE(MAX(sort_order), 0) FROM watchlist_items WHERE list_id = ?",
+            (target_list_id,),
+        ).fetchone()[0]
+        cur = conn.execute(
+            """
+            INSERT INTO watchlist_items (list_id, symbol, name, category, sort_order, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (target_list_id, symbol, name, category, max_order + 1, now),
+        )
+        row = conn.execute("SELECT * FROM watchlist_items WHERE id = ?", (cur.lastrowid,)).fetchone()
+        return dict(row)
+
+
+def remove_watchlist_item_by_symbol(symbol: str, list_id: Optional[int] = None) -> bool:
+    with get_conn() as conn:
+        if list_id is not None:
+            cur = conn.execute(
+                "DELETE FROM watchlist_items WHERE list_id = ? AND symbol = ?",
+                (list_id, symbol),
+            )
+        else:
+            cur = conn.execute("DELETE FROM watchlist_items WHERE symbol = ?", (symbol,))
+        return cur.rowcount > 0
+
+
+# ---- Price Cache ----
+
+def get_price_cache(symbol: str) -> Optional[Dict[str, Any]]:
+    with get_conn() as conn:
+        row = conn.execute("SELECT * FROM price_cache WHERE symbol = ?", (symbol,)).fetchone()
+        if not row:
+            return None
+        d = dict(row)
+        d["sparkline"] = json.loads(d.pop("sparkline_json", "[]") or "[]")
+        d["extra"] = json.loads(d.pop("extra_json", "{}") or "{}")
+        return d
+
+
+def upsert_price_cache(
+    symbol: str,
+    category: str,
+    name: str,
+    price: float,
+    prev_close: float,
+    change_amount: float,
+    change_percent: float,
+    currency: str,
+    sparkline: List[float],
+    extra: Optional[Dict[str, Any]] = None,
+    updated_at: Optional[str] = None,
+) -> Dict[str, Any]:
+    ts = updated_at or utc_now_iso()
+    with get_conn() as conn:
+        conn.execute(
+            """
+            INSERT INTO price_cache
+                (symbol, category, name, price, prev_close, change_amount, change_percent,
+                 currency, sparkline_json, extra_json, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(symbol) DO UPDATE SET
+                category = excluded.category,
+                name = excluded.name,
+                price = excluded.price,
+                prev_close = excluded.prev_close,
+                change_amount = excluded.change_amount,
+                change_percent = excluded.change_percent,
+                currency = excluded.currency,
+                sparkline_json = excluded.sparkline_json,
+                extra_json = excluded.extra_json,
+                updated_at = excluded.updated_at
+            """,
+            (
+                symbol,
+                category,
+                name,
+                price,
+                prev_close,
+                change_amount,
+                change_percent,
+                currency,
+                json.dumps(sparkline),
+                json.dumps(extra or {}),
+                ts,
+            ),
+        )
+    return {
+        "symbol": symbol,
+        "category": category,
+        "name": name,
+        "price": price,
+        "prev_close": prev_close,
+        "change_amount": change_amount,
+        "change_percent": change_percent,
+        "currency": currency,
+        "sparkline": sparkline,
+        "extra": extra or {},
+        "updated_at": ts,
+    }
+
+
+# ---- History Cache ----
+
+def get_history_cache(symbol: str, range_key: str) -> Optional[Dict[str, Any]]:
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT * FROM history_cache WHERE symbol = ? AND range_key = ?",
+            (symbol, range_key),
+        ).fetchone()
+        if not row:
+            return None
+        d = dict(row)
+        d["points"] = json.loads(d.pop("data_json", "[]") or "[]")
+        return d
+
+
+def upsert_history_cache(
+    symbol: str,
+    range_key: str,
+    currency: str,
+    points: List[Dict[str, Any]],
+    updated_at: Optional[str] = None,
+) -> None:
+    ts = updated_at or utc_now_iso()
+    with get_conn() as conn:
+        conn.execute(
+            """
+            INSERT INTO history_cache (symbol, range_key, currency, data_json, updated_at)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(symbol, range_key) DO UPDATE SET
+                currency = excluded.currency,
+                data_json = excluded.data_json,
+                updated_at = excluded.updated_at
+            """,
+            (symbol, range_key, currency, json.dumps(points), ts),
+        )
+
+
+# ---- FX Cache ----
+
+def get_fx_cache(pair: str) -> Optional[Dict[str, Any]]:
+    with get_conn() as conn:
+        row = conn.execute("SELECT * FROM fx_cache WHERE pair = ?", (pair,)).fetchone()
+        return dict(row) if row else None
+
+
+def upsert_fx_cache(
+    pair: str,
+    label: str,
+    price: float,
+    change_percent: float,
+    currency: str = "TRY",
+    updated_at: Optional[str] = None,
+) -> Dict[str, Any]:
+    ts = updated_at or utc_now_iso()
+    with get_conn() as conn:
+        conn.execute(
+            """
+            INSERT INTO fx_cache (pair, label, price, change_percent, currency, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT(pair) DO UPDATE SET
+                label = excluded.label,
+                price = excluded.price,
+                change_percent = excluded.change_percent,
+                currency = excluded.currency,
+                updated_at = excluded.updated_at
+            """,
+            (pair, label, price, change_percent, currency, ts),
+        )
+    return {
+        "pair": pair,
+        "label": label,
+        "price": price,
+        "change_percent": change_percent,
+        "currency": currency,
+        "updated_at": ts,
+    }
+
+
+# ---- News & Article Cache ----
+
+def get_news_cache(query_key: str) -> Optional[Dict[str, Any]]:
+    with get_conn() as conn:
+        row = conn.execute("SELECT * FROM news_cache WHERE query_key = ?", (query_key,)).fetchone()
+        if not row:
+            return None
+        return {
+            "query_key": row["query_key"],
+            "items": json.loads(row["items_json"] or "[]"),
+            "updated_at": row["updated_at"],
+        }
+
+
+def upsert_news_cache(query_key: str, items: List[Dict[str, Any]]) -> str:
+    ts = utc_now_iso()
+    with get_conn() as conn:
+        conn.execute(
+            """
+            INSERT INTO news_cache (query_key, items_json, updated_at)
+            VALUES (?, ?, ?)
+            ON CONFLICT(query_key) DO UPDATE SET
+                items_json = excluded.items_json,
+                updated_at = excluded.updated_at
+            """,
+            (query_key, json.dumps(items, ensure_ascii=False), ts),
+        )
+    return ts
+
+
+def url_to_hash(url: str) -> str:
+    return hashlib.sha256(url.encode("utf-8")).hexdigest()[:32]
+
+
+def get_article_cache(url: str) -> Optional[Dict[str, Any]]:
+    uhash = url_to_hash(url)
+    with get_conn() as conn:
+        row = conn.execute("SELECT * FROM article_cache WHERE url_hash = ?", (uhash,)).fetchone()
+        if not row:
+            return None
+        d = dict(row)
+        d["paragraphs"] = json.loads(d.pop("paragraphs_json", "[]") or "[]")
+        d["extraction_ok"] = bool(d["extraction_ok"])
+        return d
+
+
+def upsert_article_cache(
+    url: str,
+    resolved_url: str,
+    title: str,
+    source: str,
+    published_at: str,
+    paragraphs: List[str],
+    lead_image: Optional[str],
+    extraction_ok: bool,
+    fallback_note: Optional[str] = None,
+) -> None:
+    uhash = url_to_hash(url)
+    ts = utc_now_iso()
+    with get_conn() as conn:
+        conn.execute(
+            """
+            INSERT INTO article_cache
+                (url_hash, url, resolved_url, title, source, published_at, paragraphs_json,
+                 lead_image, extraction_ok, fallback_note, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(url_hash) DO UPDATE SET
+                resolved_url = excluded.resolved_url,
+                title = excluded.title,
+                source = excluded.source,
+                published_at = excluded.published_at,
+                paragraphs_json = excluded.paragraphs_json,
+                lead_image = excluded.lead_image,
+                extraction_ok = excluded.extraction_ok,
+                fallback_note = excluded.fallback_note,
+                updated_at = excluded.updated_at
+            """,
+            (
+                uhash,
+                url,
+                resolved_url,
+                title,
+                source,
+                published_at,
+                json.dumps(paragraphs, ensure_ascii=False),
+                lead_image,
+                1 if extraction_ok else 0,
+                fallback_note,
+                ts,
+            ),
+        )
