@@ -25,10 +25,19 @@ import { AiSettingsModal } from './components/AiSettingsModal';
 import { AssetFormModal, AssetFormPrefill } from './components/AssetFormModal';
 import { NewsReaderDrawer } from './components/NewsReaderDrawer';
 import { WatchlistModal } from './components/WatchlistModal';
+import { WidgetView } from './components/WidgetView';
 
 const ACTIVE_LIST_STORAGE_KEY = 'finpulse_active_watchlist_id';
 
 export default function App() {
+  if (window.location.hash === '#widget') {
+    return <WidgetView />;
+  }
+
+  return <MainApp />;
+}
+
+function MainApp() {
   const [activeTab, setActiveTab] = useState<NavTab>('dashboard');
   const [backendOnline, setBackendOnline] = useState(false);
   const [initialLoading, setInitialLoading] = useState(true);
@@ -170,6 +179,20 @@ export default function App() {
     }, 180_000);
     return () => clearInterval(timer);
   }, [backendOnline, loadAll]);
+
+  // Listen for asset clicks forwarded from the floating Desktop Widget
+  useEffect(() => {
+    if (!window.electronAPI?.onFocusAsset) return;
+    return window.electronAPI.onFocusAsset((asset) => {
+      setSelectedAsset({
+        symbol: asset.symbol,
+        display_symbol: asset.display_symbol,
+        name: asset.name,
+        category: asset.category as SelectedAssetRef['category'],
+      });
+      setActiveTab('markets');
+    });
+  }, []);
 
   const handleSelectWatchlist = async (listId: number) => {
     setActiveWatchlistId(listId);

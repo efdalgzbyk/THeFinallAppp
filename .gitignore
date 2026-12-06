@@ -2,6 +2,9 @@ node_modules/
 dist/
 dist-electron/
 release/
+backend-dist/
+build/pyinstaller/
+*.spec
 .venv/
 backend/.venv/
 backend/__pycache__/

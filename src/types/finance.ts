@@ -325,6 +325,24 @@ declare global {
       backendUrl: string;
       openExternal: (url: string) => Promise<boolean>;
       getBackendUrl: () => Promise<string>;
+      toggleWidget: () => Promise<{ open: boolean; alwaysOnTop: boolean }>;
+      closeWidget: () => Promise<{ open: boolean; alwaysOnTop: boolean }>;
+      getWidgetState: () => Promise<{ open: boolean; alwaysOnTop: boolean }>;
+      setWidgetAlwaysOnTop: (flag: boolean) => Promise<{ open: boolean; alwaysOnTop: boolean }>;
+      openMainWindow: (asset?: {
+        symbol: string;
+        display_symbol?: string;
+        name?: string;
+        category: string;
+      }) => Promise<boolean>;
+      onFocusAsset: (
+        callback: (asset: {
+          symbol: string;
+          display_symbol?: string;
+          name?: string;
+          category: string;
+        }) => void,
+      ) => () => void;
     };
   }
 }

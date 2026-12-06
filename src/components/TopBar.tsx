@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Clock, Coins, DollarSign, Search, TrendingDown, TrendingUp, X } from 'lucide-react';
+import { Clock, Coins, DollarSign, PictureInPicture2, Search, TrendingDown, TrendingUp, X } from 'lucide-react';
 import { api } from '../lib/api';
 import { categoryBadgeClass, categoryLabel, formatCurrency, formatPercent, formatTimeShort } from '../lib/format';
 import { AssetCategory, FxSummaryResponse, SearchResultItem, SelectedAssetRef } from '../types/finance';
@@ -135,8 +135,9 @@ export const TopBar: React.FC<TopBarProps> = ({ fx, onSelectAsset }) => {
         )}
       </div>
 
-      {/* Global Search Bar */}
-      <div ref={containerRef} className="relative w-full max-w-md">
+      {/* Global Search Bar & Desktop Widget Trigger */}
+      <div className="flex items-center gap-3 flex-1 justify-end">
+        <div ref={containerRef} className="relative w-full max-w-md">
         <div className="relative flex items-center">
           <Search className="w-4 h-4 text-slate-400 absolute left-3.5 pointer-events-none" />
           <input
@@ -224,6 +225,16 @@ export const TopBar: React.FC<TopBarProps> = ({ fx, onSelectAsset }) => {
             )}
           </div>
         )}
+        </div>
+
+        <button
+          onClick={() => window.electronAPI?.toggleWidget()}
+          className="shrink-0 inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-surface-850 hover:bg-surface-800 border border-white/[0.08] hover:border-emerald-500/35 text-xs font-medium text-slate-200 transition-colors"
+          title="Masaüstü Mini Widget'ı Aç / Kapat"
+        >
+          <PictureInPicture2 className="w-4 h-4 text-emerald-400" />
+          <span className="hidden md:inline">Widget</span>
+        </button>
       </div>
     </header>
   );
