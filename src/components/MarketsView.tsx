@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { FolderPlus, Loader2, Pencil, Plus, Trash2 } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { CheckSquare, FolderPlus, Loader2, Pencil, Plus, Trash2 } from 'lucide-react';
 import { categoryBadgeClass, formatCurrency, formatPercent } from '../lib/format';
 import {
   NewsItem,
@@ -22,6 +22,8 @@ interface MarketsViewProps {
   onSelectAsset: (asset: SelectedAssetRef) => void;
   onAddWatchlist: (symbol: string, category: WatchlistCategory, listId?: number) => Promise<void>;
   onRemoveWatchlist: (symbol: string, listId?: number) => Promise<void>;
+  onBulkRemoveWatchlist: (symbols: string[], listId: number) => Promise<void>;
+  onClearWatchlist: (listId: number) => Promise<void>;
   onToggleInWatchlist: (
     listId: number,
     asset: { symbol: string; name: string; category: WatchlistCategory },
@@ -48,6 +50,8 @@ export const MarketsView: React.FC<MarketsViewProps> = ({
   onSelectAsset,
   onAddWatchlist,
   onRemoveWatchlist,
+  onBulkRemoveWatchlist,
+  onClearWatchlist,
   onToggleInWatchlist,
   onAddToPortfolio,
   onOpenArticle,
@@ -57,6 +61,17 @@ export const MarketsView: React.FC<MarketsViewProps> = ({
   const [newSymbol, setNewSymbol] = useState('');
   const [newCategory, setNewCategory] = useState<WatchlistCategory>('BIST');
   const [adding, setAdding] = useState(false);
+
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedSymbols, setSelectedSymbols] = useState<string[]>([]);
+  const [confirmClearList, setConfirmClearList] = useState(false);
+  const [bulkBusy, setBulkBusy] = useState(false);
+
+  useEffect(() => {
+    setSelectMode(false);
+    setSelectedSymbols([]);
+    setConfirmClearList(false);
+  }, [activeWatchlistId]);
 
   const activeList = useMemo(
     () => watchlists.find((w) => w.id === activeWatchlistId) || watchlists[0] || null,
@@ -206,22 +221,127 @@ export const MarketsView: React.FC<MarketsViewProps> = ({
             </form>
           )}
 
-          {/* Category Sub-filter */}
-          <div className="flex items-center gap-1 bg-surface-850 p-1 rounded-xl border border-white/[0.05]">
-            {(['ALL', 'BIST', 'US', 'TEFAS'] as const).map((cat) => (
-              <button
-                key={cat}
-                onClick={() => setFilter(cat)}
-                className={`flex-1 py-1 rounded-lg text-xs font-medium transition-colors ${
-                  filter === cat
-                    ? 'bg-surface-700 text-white'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                {cat === 'ALL' ? 'Tümü' : cat === 'US' ? 'ABD' : cat}
-              </button>
-            ))}
+          {/* Category Sub-filter + Bulk Actions */}
+          <div className="flex items-center gap-1.5">
+            <div className="flex-1 flex items-center gap-1 bg-surface-850 p-1 rounded-xl border border-white/[0.05]">
+              {(['ALL', 'BIST', 'US', 'TEFAS'] as const).map((cat) => (
+                <button
+                  key={cat}
+                  onClick={() => setFilter(cat)}
+                  className={`flex-1 py-1 rounded-lg text-xs font-medium transition-colors ${
+                    filter === cat
+                      ? 'bg-surface-700 text-white'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {cat === 'ALL' ? 'Tümü' : cat === 'US' ? 'ABD' : cat}
+                </button>
+              ))}
+            </div>
+
+            {watchlist.length > 0 && activeList && (
+              <>
+                <button
+                  onClick={() => {
+                    setConfirmClearList(false);
+                    setSelectMode((v) => !v);
+                    setSelectedSymbols([]);
+                  }}
+                  className={`p-1.5 rounded-lg border transition-colors ${
+                    selectMode
+                      ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/35'
+                      : 'bg-surface-850 text-slate-400 hover:text-white border-white/[0.06]'
+                  }`}
+                  title="Çoklu seçimle sil"
+                >
+                  <CheckSquare className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  onClick={() => {
+                    setSelectMode(false);
+                    setSelectedSymbols([]);
+                    setConfirmClearList((v) => !v);
+                  }}
+                  className={`p-1.5 rounded-lg border transition-colors ${
+                    confirmClearList
+                      ? 'bg-rose-500/20 text-rose-300 border-rose-500/35'
+                      : 'bg-surface-850 text-slate-400 hover:text-rose-400 border-white/[0.06]'
+                  }`}
+                  title="Bu listedeki tüm hisseleri tek seferde temizle"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </>
+            )}
           </div>
+
+          {/* One-Shot Clear Active Watchlist Confirmation */}
+          {confirmClearList && activeList && (
+            <div className="p-2.5 rounded-xl bg-rose-500/12 border border-rose-500/30 flex items-center justify-between gap-2 text-xs">
+              <span className="text-rose-200">
+                <strong>{activeList.name}</strong> içindeki {watchlist.length} sembol silinsin mi?
+              </span>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  disabled={bulkBusy}
+                  onClick={async () => {
+                    setBulkBusy(true);
+                    try {
+                      await onClearWatchlist(activeList.id);
+                      setConfirmClearList(false);
+                    } finally {
+                      setBulkBusy(false);
+                    }
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-rose-500 hover:bg-rose-400 text-white font-semibold disabled:opacity-50"
+                >
+                  Temizle
+                </button>
+                <button
+                  onClick={() => setConfirmClearList(false)}
+                  className="px-2 py-1 rounded-lg bg-surface-850 text-slate-300"
+                >
+                  İptal
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Multi-Select Action Bar */}
+          {selectMode && activeList && (
+            <div className="p-2.5 rounded-xl bg-surface-850 border border-white/[0.08] flex items-center justify-between gap-2 text-xs">
+              <button
+                onClick={() => {
+                  const allSyms = filtered.map((i) => i.symbol);
+                  const allSelected =
+                    allSyms.length > 0 && allSyms.every((s) => selectedSymbols.includes(s));
+                  setSelectedSymbols(allSelected ? [] : allSyms);
+                }}
+                className="text-slate-300 hover:text-white font-medium"
+              >
+                {filtered.length > 0 && filtered.every((i) => selectedSymbols.includes(i.symbol))
+                  ? 'Seçimi Kaldır'
+                  : 'Tümünü Seç'}
+              </button>
+
+              <button
+                disabled={bulkBusy || selectedSymbols.length === 0}
+                onClick={async () => {
+                  setBulkBusy(true);
+                  try {
+                    await onBulkRemoveWatchlist(selectedSymbols, activeList.id);
+                    setSelectedSymbols([]);
+                    setSelectMode(false);
+                  } finally {
+                    setBulkBusy(false);
+                  }
+                }}
+                className="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/30 font-semibold disabled:opacity-40"
+              >
+                Seçilenleri Sil ({selectedSymbols.length})
+              </button>
+            </div>
+          )}
         </div>
 
         {/* List Items */}
@@ -235,24 +355,43 @@ export const MarketsView: React.FC<MarketsViewProps> = ({
             filtered.map((item) => {
               const selected =
                 activeAsset?.symbol.toUpperCase() === item.symbol.toUpperCase();
+              const isChecked = selectedSymbols.includes(item.symbol);
               const isUp = item.change_percent >= 0;
               return (
                 <div
                   key={`${item.list_id}-${item.symbol}`}
-                  onClick={() =>
+                  onClick={() => {
+                    if (selectMode) {
+                      setSelectedSymbols((prev) =>
+                        prev.includes(item.symbol)
+                          ? prev.filter((s) => s !== item.symbol)
+                          : [...prev, item.symbol],
+                      );
+                      return;
+                    }
                     onSelectAsset({
                       symbol: item.symbol,
                       display_symbol: item.display_symbol,
                       name: item.name,
                       category: item.category,
-                    })
-                  }
+                    });
+                  }}
                   className={`px-4 py-3 flex items-center justify-between gap-3 cursor-pointer transition-colors group ${
-                    selected
+                    selectMode && isChecked
+                      ? 'bg-rose-500/10 border-l-2 border-l-rose-400'
+                      : selected
                       ? 'bg-emerald-500/10 border-l-2 border-l-emerald-400'
                       : 'hover:bg-white/[0.03] border-l-2 border-l-transparent'
                   }`}
                 >
+                  {selectMode && (
+                    <input
+                      type="checkbox"
+                      checked={isChecked}
+                      onChange={() => undefined}
+                      className="w-3.5 h-3.5 rounded accent-rose-500 shrink-0 pointer-events-none"
+                    />
+                  )}
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
                       <span className="font-semibold text-sm text-white">

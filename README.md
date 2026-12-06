@@ -17,6 +17,7 @@
 ### 2. Çoklu Takip Listeleri (Multi-Watchlist)
 - **Genel Takip**, **BIST Favoriler**, **ABD Teknoloji**, **TEFAS Fonlarım** gibi sınırsız sayıda renk etiketli özel takip listesi oluşturma, yeniden adlandırma ve silme.
 - Aynı hisse veya fon birden fazla takip listesinde yer alabilir; Varlık Detay ekranındaki **"Listeye Ekle / X Listede"** menüsünden tek tıkla yönetilebilir.
+- **Toplu Seçim & Tek Seferde Temizleme:** Aktif takip listesindeki hisseleri çoklu seçip tek seferde silebilir veya **"Listeyi Temizle"** butonuyla tüm listeyi boşaltabilirsiniz.
 - Her satırda anlık fiyat, günlük `%` değişim ve 7 günlük mini trend çizgisi (**Sparkline**).
 
 ### 3. Varlık Detay & Uygulama İçi Haber Okuyucu (Slide-over Reader)
@@ -26,7 +27,7 @@
 
 ### 4. Manuel Portföy & Mal Varlığı Yönetimi
 - **Otomatik Doğrulamalı Varlık Ekle / Düzenle Modalı:** `BIST Hisse` (otomatik `.IS` yönetimi), `ABD Hisse`, `TEFAS Fon`, `Altın / Döviz / Nakit` (`GAU`, `USD`, `EUR`, `TRY`). Sembol yazıldığında varlık adı ve güncel fiyatı otomatik doğrulanır.
-- **Sıralanabilir Kar/Zarar Tablosu:** `₺ TL` / `$ USD` görünüm geçişi, kategori filtreleme, tüm sütunlarda sıralama ve tek tıkla detay görünümüne geçiş.
+- **Sıralanabilir Kar/Zarar Tablosu & Toplu Silme:** `₺ TL` / `$ USD` görünüm geçişi, kategori filtreleme, tüm sütunlarda sıralama, çoklu seçimle **"Seçilenleri Sil"** ve tek tıkla onaylı **"Tümünü Temizle"** özelliği.
 
 ### 5. AI Analist, Yatırımcı Profili & Piyasa Radarı
 - **Çoklu AI Sağlayıcı Desteği (Uygulama İçi Ayarlar):**
@@ -121,7 +122,21 @@ npm.cmd run build:backend-exe
 npm.cmd run dist:win
 ```
 
-Derleme sonunda `release/` klasöründe taşınabilir (`FinPulse-Portable-*.exe`) ve kurulumsuz klasör (`win-unpacked/FinPulse.exe`) çıktıları hazır olur.
+Derleme sonunda `release/` klasöründe Windows kurulum dosyası (`FinPulse-Setup-1.0.1.exe`) ve anında açılan kurulumsuz klasör (`win-unpacked/FinPulse.exe`) çıktıları hazır olur.
+
+---
+
+## Sürüm Notları (Changelog)
+
+### v1.0.1
+- **Hızlı `.exe` Açılış Optimizasyonu:** Electron ana penceresi artık backend beklenmeden anında açılır; Python ağır kütüphaneleri (`yfinance`, `pandas`, `pytefas`, `google-genai`, `readability`) geç yükleme (lazy import) ile açılış hızını belirgin şekilde artırır.
+- **Anında Önbellek Çizimi (Stale-While-Revalidate):** Uygulama ve Widget ilk açılışta verileri yerel SQLite önbelleğinden milisaniyeler içinde yükler, canlı fiyatları hemen ardından arka planda sessizce yeniler.
+- **Hızlı Windows Kurulum Sihirbazı (`FinPulse-Setup-1.0.1.exe`):** Her açılışta geçici klasöre açma beklemesi yapan Portable yapı yerine tek sefer kurulan, Masaüstü ve Başlat Menüsü kısayolu oluşturan hızlı NSIS kurulum paketine geçildi.
+- **Toplu Silme & Tek Seferde Temizleme:** Hem **Portföyüm** tablosuna hem de **Takip Listeleri** paneline çoklu seçimle silme ve tek tıkla **"Tümünü Temizle / Listeyi Temizle"** özellikleri eklendi.
+- **Windows Sistem Tepsisi (Tray) İkon İyileştirmesi:** Windows görev çubuğu tepsi ikonu için doğrudan `.ico` desteği iyileştirildi.
+
+### v1.0.0
+- İlk kararlı masaüstü sürüm: BIST/ABD/TEFAS (`pytefas`) veri motoru, çoklu takip listeleri, uygulama içi haber okuyucu, çoklu sağlayıcılı AI Analist ve Masaüstü Mini Widget.
 
 ---
 

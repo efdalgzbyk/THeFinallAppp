@@ -2,8 +2,6 @@ from datetime import datetime, timedelta, timezone
 import logging
 from typing import Any, Dict, List, Optional, Tuple
 
-from bs4 import BeautifulSoup
-from pytefas import Crawler as TefasCrawler
 import requests
 
 from .. import database as db
@@ -53,6 +51,8 @@ def _parse_date_value(raw: Any) -> Optional[datetime]:
 
 def _fetch_tefas_records(fund_code: str, days: int = 20) -> List[Tuple[datetime, float, str]]:
     """Fetch TEFAS daily records using pytefas (supports updated TEFAS JSON API)."""
+    from pytefas import Crawler as TefasCrawler
+
     code = fund_code.upper().strip()
     end_dt = datetime.now(timezone.utc)
     start_dt = end_dt - timedelta(days=days)
@@ -93,6 +93,8 @@ def _fetch_tefas_records(fund_code: str, days: int = 20) -> List[Tuple[datetime,
 
 def _scrape_tefas_fund_page(fund_code: str) -> Optional[Dict[str, Any]]:
     """Secondary fallback HTML scraper for TEFAS FonAnaliz page."""
+    from bs4 import BeautifulSoup
+
     code = fund_code.upper().strip()
     url = TEFAS_FUND_PAGE_URL.format(code=code)
     headers = {
@@ -129,28 +131,34 @@ def _scrape_tefas_fund_page(fund_code: str) -> Optional[Dict[str, Any]]:
     }
 
 
-def get_tefas_quote(fund_code: str, force_refresh: bool = False) -> QuoteResponse:
+def get_tefas_quote(
+    fund_code: str,
+    force_refresh: bool = False,
+    cache_only: bool = False,
+) -> QuoteResponse:
     code = fund_code.upper().strip()
     cached = db.get_price_cache(code)
 
-    if cached and not force_refresh:
-        age = db.parse_iso_age_seconds(cached["updated_at"])
-        if age < PRICE_CACHE_TTL:
-            return QuoteResponse(
-                symbol=code,
-                display_symbol=code,
-                name=cached["name"],
-                category="TEFAS",
-                price=cached["price"],
-                prev_close=cached["prev_close"],
-                change_amount=cached["change_amount"],
-                change_percent=cached["change_percent"],
-                currency="TRY",
-                sparkline=cached["sparkline"],
-                updated_at=cached["updated_at"],
-                is_cached=False,
-                market_note="TEFAS günlük fon fiyatı",
-            )
+    if cached and (cache_only or (not force_refresh and db.parse_iso_age_seconds(cached["updated_at"]) < PRICE_CACHE_TTL)):
+        is_stale = db.parse_iso_age_seconds(cached["updated_at"]) >= PRICE_CACHE_TTL
+        return QuoteResponse(
+            symbol=code,
+            display_symbol=code,
+            name=cached["name"],
+            category="TEFAS",
+            price=cached["price"],
+            prev_close=cached["prev_close"],
+            change_amount=cached["change_amount"],
+            change_percent=cached["change_percent"],
+            currency="TRY",
+            sparkline=cached["sparkline"],
+            updated_at=cached["updated_at"],
+            is_cached=is_stale,
+            market_note="TEFAS günlük fon fiyatı",
+        )
+
+    if cache_only:
+        raise ValueError(f"Önbellekte TEFAS fonu yok: {code}")
 
     # 1. Primary: pytefas official JSON API
     try:

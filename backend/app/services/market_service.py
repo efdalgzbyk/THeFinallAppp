@@ -3,8 +3,6 @@ import logging
 import math
 from typing import Any, Dict, List, Optional
 
-import yfinance as yf
-
 from .. import database as db
 from ..config import FX_CACHE_TTL, HISTORY_CACHE_TTL, PRICE_CACHE_TTL
 from ..models import (
@@ -24,6 +22,11 @@ from . import tefas_service
 logger = logging.getLogger(__name__)
 
 TROY_OUNCE_IN_GRAMS = 31.1034768
+
+
+def _get_yf():
+    import yfinance as yf
+    return yf
 
 
 def normalize_symbol(symbol: str, category: AssetCategory) -> str:
@@ -90,6 +93,7 @@ def _safe_float(val: Any) -> Optional[float]:
 def _fetch_yf_pair_price(ticker_symbol: str) -> Optional[tuple[float, float]]:
     """Return (last_price, daily_change_percent) for a Yahoo Finance symbol."""
     try:
+        yf = _get_yf()
         hist = yf.Ticker(ticker_symbol).history(period="5d", interval="1d", auto_adjust=False)
         if hist is None or hist.empty:
             return None
@@ -105,22 +109,22 @@ def _fetch_yf_pair_price(ticker_symbol: str) -> Optional[tuple[float, float]]:
         return None
 
 
-def get_fx_summary(force_refresh: bool = False) -> FxSummaryResponse:
+def get_fx_summary(force_refresh: bool = False, cache_only: bool = False) -> FxSummaryResponse:
     usd_cached = db.get_fx_cache("USDTRY")
     gau_cached = db.get_fx_cache("GAUTRY")
     eur_cached = db.get_fx_cache("EURTRY")
     xau_cached = db.get_fx_cache("XAUUSD")
 
-    need_refresh = force_refresh or not usd_cached or not gau_cached
-    if not need_refresh and usd_cached and gau_cached:
+    need_refresh = (not cache_only) and (force_refresh or not usd_cached or not gau_cached)
+    if not cache_only and not need_refresh and usd_cached and gau_cached:
         if (
             db.parse_iso_age_seconds(usd_cached["updated_at"]) >= FX_CACHE_TTL
             or db.parse_iso_age_seconds(gau_cached["updated_at"]) >= FX_CACHE_TTL
         ):
             need_refresh = True
 
-    usd_is_cached = False
-    gau_is_cached = False
+    usd_is_cached = cache_only and bool(usd_cached and db.parse_iso_age_seconds(usd_cached["updated_at"]) >= FX_CACHE_TTL)
+    gau_is_cached = cache_only and bool(gau_cached and db.parse_iso_age_seconds(gau_cached["updated_at"]) >= FX_CACHE_TTL)
     eur_is_cached = False
     xau_is_cached = False
 
@@ -170,14 +174,19 @@ def get_fx_summary(force_refresh: bool = False) -> FxSummaryResponse:
     )
 
 
-def get_quote(symbol: str, category: AssetCategory, force_refresh: bool = False) -> QuoteResponse:
+def get_quote(
+    symbol: str,
+    category: AssetCategory,
+    force_refresh: bool = False,
+    cache_only: bool = False,
+) -> QuoteResponse:
     norm = normalize_symbol(symbol, category)
 
     if category == "TEFAS":
-        return tefas_service.get_tefas_quote(norm, force_refresh=force_refresh)
+        return tefas_service.get_tefas_quote(norm, force_refresh=force_refresh, cache_only=cache_only)
 
     if category == "CASH_GOLD":
-        fx = get_fx_summary(force_refresh=force_refresh)
+        fx = get_fx_summary(force_refresh=force_refresh, cache_only=cache_only)
         if norm == "GAU":
             price = fx.gram_gold_try.price
             chg_pct = fx.gram_gold_try.change_percent
@@ -244,24 +253,28 @@ def get_quote(symbol: str, category: AssetCategory, force_refresh: bool = False)
 
     # BIST or US via yfinance
     cached = db.get_price_cache(norm)
-    if cached and not force_refresh:
-        if db.parse_iso_age_seconds(cached["updated_at"]) < PRICE_CACHE_TTL:
-            return QuoteResponse(
-                symbol=norm,
-                display_symbol=display_symbol(norm, category),
-                name=cached["name"],
-                category=category,
-                price=cached["price"],
-                prev_close=cached["prev_close"],
-                change_amount=cached["change_amount"],
-                change_percent=cached["change_percent"],
-                currency=cached["currency"],
-                sparkline=cached["sparkline"],
-                updated_at=cached["updated_at"],
-                is_cached=False,
-            )
+    if cached and (cache_only or (not force_refresh and db.parse_iso_age_seconds(cached["updated_at"]) < PRICE_CACHE_TTL)):
+        is_stale = db.parse_iso_age_seconds(cached["updated_at"]) >= PRICE_CACHE_TTL
+        return QuoteResponse(
+            symbol=norm,
+            display_symbol=display_symbol(norm, category),
+            name=cached["name"],
+            category=category,
+            price=cached["price"],
+            prev_close=cached["prev_close"],
+            change_amount=cached["change_amount"],
+            change_percent=cached["change_percent"],
+            currency=cached["currency"],
+            sparkline=cached["sparkline"],
+            updated_at=cached["updated_at"],
+            is_cached=is_stale,
+        )
+
+    if cache_only:
+        raise ValueError(f"Önbellekte fiyat yok: {norm}")
 
     try:
+        yf = _get_yf()
         ticker = yf.Ticker(norm)
         hist = ticker.history(period="12d", interval="1d", auto_adjust=False)
         if hist is not None and not hist.empty:
@@ -402,6 +415,7 @@ def get_history(
     }
 
     try:
+        yf = _get_yf()
         ticker = yf.Ticker(norm)
         df = None
         used_intraday = False
@@ -480,6 +494,7 @@ def _get_gram_gold_history(range_key: HistoryRange, force_refresh: bool) -> Hist
     period_map = {"1D": "5d", "1W": "5d", "1M": "1mo", "6M": "6mo", "1Y": "1y"}
     period = period_map.get(range_key, "1mo")
     try:
+        yf = _get_yf()
         gold = yf.Ticker("GC=F").history(period=period, interval="1d")
         usd = yf.Ticker("USDTRY=X").history(period=period, interval="1d")
         if gold is not None and not gold.empty and usd is not None and not usd.empty:

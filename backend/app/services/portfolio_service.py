@@ -27,8 +27,8 @@ def _to_try_factor(currency: str, usd_try: float, eur_try: float) -> float:
     return 1.0
 
 
-def build_portfolio_summary(force_refresh: bool = False) -> PortfolioSummary:
-    fx = market_service.get_fx_summary(force_refresh=force_refresh)
+def build_portfolio_summary(force_refresh: bool = False, cache_only: bool = False) -> PortfolioSummary:
+    fx = market_service.get_fx_summary(force_refresh=force_refresh, cache_only=cache_only)
     usd_try = fx.usd_try.price if fx.usd_try.price > 0 else 35.40
     eur_try = fx.eur_try.price if (fx.eur_try and fx.eur_try.price > 0) else usd_try * 1.06
     gram_gold_try = fx.gram_gold_try.price
@@ -41,7 +41,7 @@ def build_portfolio_summary(force_refresh: bool = False) -> PortfolioSummary:
     def _fetch(sym_cat: Tuple[str, str]) -> Tuple[Tuple[str, str], QuoteResponse | None]:
         sym, cat = sym_cat
         try:
-            return sym_cat, market_service.get_quote(sym, cat, force_refresh=force_refresh)  # type: ignore[arg-type]
+            return sym_cat, market_service.get_quote(sym, cat, force_refresh=force_refresh, cache_only=cache_only)  # type: ignore[arg-type]
         except Exception:
             return sym_cat, None
 

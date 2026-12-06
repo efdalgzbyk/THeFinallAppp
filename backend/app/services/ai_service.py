@@ -6,7 +6,6 @@ import os
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
-from google import genai
 import requests
 
 from .. import database as db
@@ -598,6 +597,8 @@ def _call_gemini(
     use_google_search: bool = True,
 ) -> str:
     """Call Google Gemini via official google-genai Interactions API."""
+    from google import genai
+
     client = genai.Client(api_key=api_key)
     kwargs: Dict[str, Any] = {
         "model": model or "gemini-4-hydrogen",

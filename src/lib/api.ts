@@ -51,8 +51,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 export const api = {
   health: () => request<{ status: string; service: string }>('/api/health'),
 
-  getFx: (refresh = false) =>
-    request<FxSummaryResponse>(`/api/market/fx?refresh=${refresh}`),
+  getFx: (refresh = false, cacheOnly = false) =>
+    request<FxSummaryResponse>(`/api/market/fx?refresh=${refresh}&cache_only=${cacheOnly}`),
 
   getQuote: (symbol: string, category: AssetCategory, refresh = false) =>
     request<QuoteResponse>(
@@ -77,8 +77,10 @@ export const api = {
   searchAssets: (query: string) =>
     request<SearchResultItem[]>(`/api/market/search?q=${encodeURIComponent(query)}`),
 
-  getPortfolioSummary: (refresh = false) =>
-    request<PortfolioSummary>(`/api/portfolio/summary?refresh=${refresh}`),
+  getPortfolioSummary: (refresh = false, cacheOnly = false) =>
+    request<PortfolioSummary>(
+      `/api/portfolio/summary?refresh=${refresh}&cache_only=${cacheOnly}`,
+    ),
 
   createPortfolioItem: (payload: {
     symbol: string;
@@ -114,6 +116,17 @@ export const api = {
   deletePortfolioItem: (id: number) =>
     request(`/api/portfolio/${id}`, { method: 'DELETE' }),
 
+  bulkDeletePortfolioItems: (ids: number[]) =>
+    request<{ deleted: boolean; deleted_count: number }>('/api/portfolio/bulk-delete', {
+      method: 'POST',
+      body: JSON.stringify({ ids }),
+    }),
+
+  clearPortfolio: () =>
+    request<{ cleared: boolean; deleted_count: number }>('/api/portfolio', {
+      method: 'DELETE',
+    }),
+
   getWatchlistGroups: () => request<WatchlistGroup[]>('/api/watchlist/lists'),
 
   createWatchlistGroup: (payload: { name: string; color: string }) =>
@@ -133,13 +146,31 @@ export const api = {
       method: 'DELETE',
     }),
 
+  clearWatchlistItems: (listId: number) =>
+    request<{ cleared: boolean; list_id: number; deleted_count: number }>(
+      `/api/watchlist/lists/${listId}/items`,
+      { method: 'DELETE' },
+    ),
+
+  bulkDeleteWatchlistItems: (listId: number, symbols: string[]) =>
+    request<{ deleted: boolean; list_id: number; deleted_count: number }>(
+      `/api/watchlist/lists/${listId}/bulk-delete`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ symbols }),
+      },
+    ),
+
   getSymbolMemberships: (symbol: string) =>
     request<number[]>(
       `/api/watchlist/memberships?symbol=${encodeURIComponent(symbol)}`,
     ),
 
-  getWatchlist: (listId?: number | null, refresh = false) => {
-    const params = new URLSearchParams({ refresh: String(refresh) });
+  getWatchlist: (listId?: number | null, refresh = false, cacheOnly = false) => {
+    const params = new URLSearchParams({
+      refresh: String(refresh),
+      cache_only: String(cacheOnly),
+    });
     if (listId !== undefined && listId !== null) {
       params.set('list_id', String(listId));
     }

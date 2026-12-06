@@ -76,16 +76,19 @@ function MainApp() {
   const [watchlistModalOpen, setWatchlistModalOpen] = useState(false);
   const [editingWatchlist, setEditingWatchlist] = useState<WatchlistGroup | null>(null);
 
-  const loadWatchlistItems = useCallback(async (listId: number, forceRefresh = false) => {
-    setWatchlistLoading(true);
-    try {
-      const items = await api.getWatchlist(listId, forceRefresh);
-      setWatchlist(items);
-      return items;
-    } finally {
-      setWatchlistLoading(false);
-    }
-  }, []);
+  const loadWatchlistItems = useCallback(
+    async (listId: number, forceRefresh = false, cacheOnly = false) => {
+      if (!cacheOnly) setWatchlistLoading(true);
+      try {
+        const items = await api.getWatchlist(listId, forceRefresh, cacheOnly);
+        setWatchlist(items);
+        return items;
+      } finally {
+        if (!cacheOnly) setWatchlistLoading(false);
+      }
+    },
+    [],
+  );
 
   const loadAiData = useCallback(async (forceGenerate = false) => {
     setAiBriefingLoading(true);
@@ -109,15 +112,15 @@ function MainApp() {
   }, []);
 
   const loadAll = useCallback(
-    async (forceRefresh = false, preferredListId?: number | null) => {
+    async (forceRefresh = false, preferredListId?: number | null, fastBoot = false) => {
       if (forceRefresh) setIsRefreshing(true);
       try {
         await api.health();
         setBackendOnline(true);
 
         const [fxData, portfolioData, groupsData] = await Promise.all([
-          api.getFx(forceRefresh),
-          api.getPortfolioSummary(forceRefresh),
+          api.getFx(forceRefresh, fastBoot),
+          api.getPortfolioSummary(forceRefresh, fastBoot),
           api.getWatchlistGroups(),
         ]);
 
@@ -132,7 +135,7 @@ function MainApp() {
         setActiveWatchlistId(resolvedId);
         if (resolvedId !== null) {
           localStorage.setItem(ACTIVE_LIST_STORAGE_KEY, String(resolvedId));
-          const items = await loadWatchlistItems(resolvedId, forceRefresh);
+          const items = await loadWatchlistItems(resolvedId, forceRefresh, fastBoot);
           setSelectedAsset((prev) => {
             if (prev) return prev;
             if (items.length > 0) {
@@ -147,28 +150,36 @@ function MainApp() {
           });
         }
 
-        // Load AI profile + briefing asynchronously so main dashboard never blocks
-        loadAiData(false);
+        setInitialLoading(false);
+
+        if (fastBoot) {
+          // Immediately refresh live market prices & AI briefing in background without blocking UI!
+          void loadAll(false, resolvedId, false);
+        } else {
+          loadAiData(false);
+        }
       } catch {
         setBackendOnline(false);
       } finally {
-        setInitialLoading(false);
-        setIsRefreshing(false);
+        if (!fastBoot) {
+          setIsRefreshing(false);
+        }
       }
     },
     [activeWatchlistId, loadWatchlistItems, loadAiData],
   );
 
   useEffect(() => {
-    loadAll(false);
+    loadAll(false, null, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
     if (backendOnline) return;
+    // Fast 250ms retry while backend boots in parallel with window creation
     const retry = setInterval(() => {
-      loadAll(false);
-    }, 2000);
+      loadAll(false, null, true);
+    }, 250);
     return () => clearInterval(retry);
   }, [backendOnline, loadAll]);
 
@@ -271,6 +282,24 @@ function MainApp() {
     }
   };
 
+  const handleBulkRemoveWatchlist = async (symbols: string[], listId: number) => {
+    await api.bulkDeleteWatchlistItems(listId, symbols);
+    const groups = await api.getWatchlistGroups();
+    setWatchlists(groups);
+    if (listId === activeWatchlistId) {
+      await loadWatchlistItems(listId, false, true);
+    }
+  };
+
+  const handleClearWatchlist = async (listId: number) => {
+    await api.clearWatchlistItems(listId);
+    const groups = await api.getWatchlistGroups();
+    setWatchlists(groups);
+    if (listId === activeWatchlistId) {
+      setWatchlist([]);
+    }
+  };
+
   const handleToggleInWatchlist = async (
     listId: number,
     asset: { symbol: string; name: string; category: WatchlistCategory },
@@ -295,7 +324,21 @@ function MainApp() {
 
   const handleDeletePortfolio = async (id: number) => {
     await api.deletePortfolioItem(id);
-    const updated = await api.getPortfolioSummary(false);
+    const updated = await api.getPortfolioSummary(false, true);
+    setPortfolio(updated);
+    api.getInvestorProfile().then(setInvestorProfile).catch(() => undefined);
+  };
+
+  const handleBulkDeletePortfolio = async (ids: number[]) => {
+    await api.bulkDeletePortfolioItems(ids);
+    const updated = await api.getPortfolioSummary(false, true);
+    setPortfolio(updated);
+    api.getInvestorProfile().then(setInvestorProfile).catch(() => undefined);
+  };
+
+  const handleClearPortfolio = async () => {
+    await api.clearPortfolio();
+    const updated = await api.getPortfolioSummary(false, true);
     setPortfolio(updated);
     api.getInvestorProfile().then(setInvestorProfile).catch(() => undefined);
   };
@@ -403,6 +446,8 @@ function MainApp() {
                     }}
                     onAddWatchlist={handleAddWatchlist}
                     onRemoveWatchlist={handleRemoveWatchlist}
+                    onBulkRemoveWatchlist={handleBulkRemoveWatchlist}
+                    onClearWatchlist={handleClearWatchlist}
                     onToggleInWatchlist={handleToggleInWatchlist}
                     onAddToPortfolio={(prefill) => openCreateModal(prefill)}
                     onOpenArticle={(item) => setActiveNewsItem(item)}
@@ -415,6 +460,8 @@ function MainApp() {
                     onAdd={() => openCreateModal()}
                     onEdit={openEditModal}
                     onDelete={handleDeletePortfolio}
+                    onBulkDelete={handleBulkDeletePortfolio}
+                    onClearAll={handleClearPortfolio}
                     onSelectAsset={handleSelectAsset}
                   />
                 )}

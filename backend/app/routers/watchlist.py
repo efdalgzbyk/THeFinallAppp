@@ -3,6 +3,7 @@ import sqlite3
 from typing import List, Optional
 
 from fastapi import APIRouter, HTTPException, Query
+from pydantic import BaseModel
 
 from .. import database as db
 from ..models import (
@@ -15,6 +16,10 @@ from ..models import (
 from ..services import market_service
 
 router = APIRouter(prefix="/api/watchlist", tags=["watchlist"])
+
+
+class BulkDeleteWatchlistItemsRequest(BaseModel):
+    symbols: List[str]
 
 
 # ---- Watchlist Groups (Multiple Watchlists) ----
@@ -64,6 +69,22 @@ def delete_watchlist_group(list_id: int):
     return {"deleted": True, "id": list_id}
 
 
+@router.delete("/lists/{list_id}/items")
+def clear_watchlist_group_items(list_id: int):
+    if not db.get_watchlist(list_id):
+        raise HTTPException(status_code=404, detail="Takip listesi bulunamadı.")
+    deleted_count = db.clear_watchlist_items(list_id)
+    return {"cleared": True, "list_id": list_id, "deleted_count": deleted_count}
+
+
+@router.post("/lists/{list_id}/bulk-delete")
+def bulk_delete_watchlist_group_items(list_id: int, payload: BulkDeleteWatchlistItemsRequest):
+    if not db.get_watchlist(list_id):
+        raise HTTPException(status_code=404, detail="Takip listesi bulunamadı.")
+    deleted_count = db.remove_watchlist_items_bulk(list_id, payload.symbols)
+    return {"deleted": True, "list_id": list_id, "deleted_count": deleted_count}
+
+
 @router.get("/memberships", response_model=List[int])
 def get_symbol_memberships(symbol: str = Query(..., min_length=1)):
     return db.get_symbol_watchlist_ids(symbol)
@@ -75,6 +96,7 @@ def get_symbol_memberships(symbol: str = Query(..., min_length=1)):
 def list_watchlist(
     list_id: Optional[int] = Query(None),
     refresh: bool = Query(False),
+    cache_only: bool = Query(False),
 ):
     target_list_id = list_id if list_id is not None else db.get_default_watchlist_id()
     items = db.list_watchlist_items(list_id=target_list_id)
@@ -85,7 +107,7 @@ def list_watchlist(
         sym = item["symbol"]
         cat = item["category"]
         try:
-            q = market_service.get_quote(sym, cat, force_refresh=refresh)
+            q = market_service.get_quote(sym, cat, force_refresh=refresh, cache_only=cache_only)
             return WatchlistItemResponse(
                 id=item["id"],
                 list_id=item["list_id"],

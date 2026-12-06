@@ -1,4 +1,7 @@
+from typing import List
+
 from fastapi import APIRouter, HTTPException, Query
+from pydantic import BaseModel
 
 from .. import database as db
 from ..models import PortfolioCreate, PortfolioSummary, PortfolioUpdate
@@ -7,9 +10,13 @@ from ..services import market_service, portfolio_service
 router = APIRouter(prefix="/api/portfolio", tags=["portfolio"])
 
 
+class BulkDeletePortfolioRequest(BaseModel):
+    ids: List[int]
+
+
 @router.get("/summary", response_model=PortfolioSummary)
-def get_portfolio_summary(refresh: bool = Query(False)):
-    return portfolio_service.build_portfolio_summary(force_refresh=refresh)
+def get_portfolio_summary(refresh: bool = Query(False), cache_only: bool = Query(False)):
+    return portfolio_service.build_portfolio_summary(force_refresh=refresh, cache_only=cache_only)
 
 
 @router.post("")
@@ -57,6 +64,18 @@ def update_portfolio_item(item_id: int, payload: PortfolioUpdate):
     }
     updated = db.update_portfolio_item(item_id, update_fields)
     return updated
+
+
+@router.delete("")
+def clear_portfolio():
+    deleted_count = db.clear_all_portfolio_items()
+    return {"cleared": True, "deleted_count": deleted_count}
+
+
+@router.post("/bulk-delete")
+def bulk_delete_portfolio(payload: BulkDeletePortfolioRequest):
+    deleted_count = db.delete_portfolio_items_bulk(payload.ids)
+    return {"deleted": True, "deleted_count": deleted_count}
 
 
 @router.delete("/{item_id}")

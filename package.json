@@ -1,6 +1,6 @@
 {
   "name": "finpulse-desktop",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "FinPulse",
   "description": "Kişisel Masaüstü Finans, Borsa (BIST/ABD), TEFAS Fon ve Portföy Uygulaması",
   "main": "dist-electron/main.js",
@@ -12,10 +12,10 @@
     "build:electron": "tsc -p tsconfig.electron.json",
     "build:renderer": "tsc --noEmit && vite build",
     "build:icon": "backend\\.venv\\Scripts\\python.exe scripts/generate_icon.py",
-    "build:backend-exe": "backend\\.venv\\Scripts\\pyinstaller.exe --noconfirm --clean --onedir --name finpulse-backend --distpath backend-dist --workpath build/pyinstaller --specpath build/pyinstaller --paths backend --collect-all curl_cffi --collect-data certifi --collect-submodules pytefas --collect-submodules google.genai --collect-submodules uvicorn --hidden-import sqlite3 --hidden-import lxml.etree --hidden-import lxml._elementpath --hidden-import lxml_html_clean backend/run_server.py",
+    "build:backend-exe": "backend\\.venv\\Scripts\\pyinstaller.exe --noconfirm --clean --onedir --name finpulse-backend --distpath backend-dist --workpath build/pyinstaller --specpath build/pyinstaller --paths backend --collect-all curl_cffi --collect-data certifi --collect-submodules pytefas --collect-submodules google.genai --collect-submodules uvicorn --hidden-import sqlite3 --hidden-import yfinance --hidden-import bs4 --hidden-import readability --hidden-import feedparser --hidden-import lxml.etree --hidden-import lxml._elementpath --hidden-import lxml_html_clean backend/run_server.py",
     "build": "npm run build:renderer && npm run build:electron",
     "dist": "npm run build && electron-builder",
-    "dist:win": "npm run build && electron-builder --win portable dir"
+    "dist:win": "npm run build && electron-builder --win nsis dir"
   },
   "dependencies": {
     "lucide-react": "^0.469.0",
@@ -67,12 +67,17 @@
       "icon": "build/icon.ico",
       "signAndEditExecutable": false,
       "target": [
-        "portable",
+        "nsis",
         "dir"
       ]
     },
-    "portable": {
-      "artifactName": "FinPulse-Portable-${version}.exe"
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "FinPulse",
+      "artifactName": "FinPulse-Setup-${version}.exe"
     }
   }
 }

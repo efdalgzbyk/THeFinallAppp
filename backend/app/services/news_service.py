@@ -7,11 +7,7 @@ import re
 from typing import Any, Dict, List, Optional
 from urllib.parse import quote_plus, urlparse
 
-from bs4 import BeautifulSoup
-import feedparser
-from readability import Document
 import requests
-import yfinance as yf
 
 from .. import database as db
 from ..config import ARTICLE_CACHE_TTL, HTTP_TIMEOUT, NEWS_CACHE_TTL, USER_AGENT
@@ -24,6 +20,8 @@ logger = logging.getLogger(__name__)
 def _clean_html_text(raw: str) -> str:
     if not raw:
         return ""
+    from bs4 import BeautifulSoup
+
     soup = BeautifulSoup(raw, "lxml")
     text = soup.get_text(" ", strip=True)
     return re.sub(r"\s+", " ", text).strip()
@@ -71,6 +69,8 @@ def _parse_pub_date(raw_date: Any) -> tuple[str, str]:
 
 
 def _fetch_google_news_rss(query: str, lang: str = "tr", limit: int = 12) -> List[Dict[str, Any]]:
+    import feedparser
+
     encoded = quote_plus(query)
     if lang == "tr":
         rss_url = f"https://news.google.com/rss/search?q={encoded}&hl=tr&gl=TR&ceid=TR:tr"
@@ -124,6 +124,8 @@ def _fetch_google_news_rss(query: str, lang: str = "tr", limit: int = 12) -> Lis
 def _fetch_yahoo_news(symbol: str, limit: int = 8) -> List[Dict[str, Any]]:
     items: List[Dict[str, Any]] = []
     try:
+        import yfinance as yf
+
         raw_news = yf.Ticker(symbol).news or []
         for entry in raw_news[:limit]:
             # Support both older and newer yfinance news schemas
@@ -280,6 +282,8 @@ def _resolve_google_news_url(url: str, session: requests.Session) -> str:
             return resp.url
 
         # Newer Google News URLs use an internal batchexecute RPC token inside the page
+        from bs4 import BeautifulSoup
+
         soup = BeautifulSoup(resp.text, "lxml")
         c_wiz = soup.select_one("c-wiz[data-p]")
         if c_wiz and c_wiz.get("data-p"):
@@ -312,6 +316,9 @@ def _resolve_google_news_url(url: str, session: requests.Session) -> str:
 
 
 def _extract_clean_paragraphs(html: str) -> tuple[str, List[str], Optional[str]]:
+    from bs4 import BeautifulSoup
+    from readability import Document
+
     soup_full = BeautifulSoup(html, "lxml")
 
     og_image = None

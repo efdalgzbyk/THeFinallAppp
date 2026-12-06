@@ -43,12 +43,12 @@ export const WidgetView: React.FC = () => {
   const [refreshing, setRefreshing] = useState(false);
 
   const loadWidgetData = useCallback(
-    async (force = false, targetListId?: number | null) => {
+    async (force = false, targetListId?: number | null, cacheOnly = false) => {
       if (force) setRefreshing(true);
       try {
         const [fxData, pfData, groups] = await Promise.all([
-          api.getFx(force),
-          api.getPortfolioSummary(force),
+          api.getFx(force, cacheOnly),
+          api.getPortfolioSummary(force, cacheOnly),
           api.getWatchlistGroups(),
         ]);
         setFx(fxData);
@@ -61,11 +61,13 @@ export const WidgetView: React.FC = () => {
           null;
         setActiveListId(chosenId);
         if (chosenId !== null) {
-          const listItems = await api.getWatchlist(chosenId, force);
+          const listItems = await api.getWatchlist(chosenId, force, cacheOnly);
           setItems(listItems);
         }
 
-        api.getAiBriefing().then(setBriefing).catch(() => undefined);
+        if (!cacheOnly) {
+          api.getAiBriefing().then(setBriefing).catch(() => undefined);
+        }
       } catch {
         /* wait for backend */
       } finally {
@@ -77,8 +79,9 @@ export const WidgetView: React.FC = () => {
 
   useEffect(() => {
     window.electronAPI?.getWidgetState().then((st) => setPinned(st.alwaysOnTop));
-    loadWidgetData(false);
-    const timer = setInterval(() => loadWidgetData(false), 60_000);
+    // Instant paint from SQLite cache, then silent live refresh
+    loadWidgetData(false, null, true).then(() => loadWidgetData(false, null, false));
+    const timer = setInterval(() => loadWidgetData(false, null, false), 60_000);
     return () => clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

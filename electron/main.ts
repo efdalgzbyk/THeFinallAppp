@@ -463,8 +463,9 @@ if (!gotLock) {
     createWindow();
   });
 
-  app.whenReady().then(async () => {
-    await startBackend();
+  app.whenReady().then(() => {
+    // Start backend in parallel — do NOT block window creation!
+    void startBackend();
     createTray();
 
     if (process.argv.includes('--widget')) {

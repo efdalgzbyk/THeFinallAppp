@@ -32,6 +32,8 @@ interface PortfolioViewProps {
   onAdd: () => void;
   onEdit: (item: PortfolioItemValuation) => void;
   onDelete: (id: number) => Promise<void>;
+  onBulkDelete: (ids: number[]) => Promise<void>;
+  onClearAll: () => Promise<void>;
   onSelectAsset: (asset: SelectedAssetRef) => void;
 }
 
@@ -50,6 +52,8 @@ export const PortfolioView: React.FC<PortfolioViewProps> = ({
   onAdd,
   onEdit,
   onDelete,
+  onBulkDelete,
+  onClearAll,
   onSelectAsset,
 }) => {
   const [displayCurr, setDisplayCurr] = useState<'TRY' | 'USD'>('TRY');
@@ -58,6 +62,10 @@ export const PortfolioView: React.FC<PortfolioViewProps> = ({
   const [sortField, setSortField] = useState<SortField>('current_value_try');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
+  const [selectedIds, setSelectedIds] = useState<number[]>([]);
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
+  const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
+  const [bulkBusy, setBulkBusy] = useState(false);
 
   const handleSort = (field: SortField) => {
     if (sortField === field) {
@@ -90,6 +98,51 @@ export const PortfolioView: React.FC<PortfolioViewProps> = ({
       return ((a[sortField] as number) - (b[sortField] as number)) * mul;
     });
   }, [portfolio, catFilter, search, sortField, sortDir]);
+
+  const visibleIds = useMemo(() => rows.map((r) => r.id), [rows]);
+  const allVisibleSelected =
+    visibleIds.length > 0 && visibleIds.every((id) => selectedIds.includes(id));
+
+  const toggleSelectAll = () => {
+    if (allVisibleSelected) {
+      setSelectedIds((prev) => prev.filter((id) => !visibleIds.includes(id)));
+    } else {
+      setSelectedIds((prev) => Array.from(new Set([...prev, ...visibleIds])));
+    }
+    setConfirmBulkDelete(false);
+  };
+
+  const toggleSelectOne = (id: number) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
+    );
+    setConfirmBulkDelete(false);
+  };
+
+  const handleConfirmBulkDelete = async () => {
+    if (selectedIds.length === 0) return;
+    setBulkBusy(true);
+    try {
+      await onBulkDelete(selectedIds);
+      setSelectedIds([]);
+      setConfirmBulkDelete(false);
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const handleConfirmClearAll = async () => {
+    setBulkBusy(true);
+    try {
+      await onClearAll();
+      setSelectedIds([]);
+      setConfirmClearAll(false);
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const totalCount = portfolio?.items.length ?? 0;
 
   const totalValue =
     displayCurr === 'TRY'
@@ -197,7 +250,7 @@ export const PortfolioView: React.FC<PortfolioViewProps> = ({
         </div>
       </div>
 
-      {/* Filters & Search */}
+      {/* Filters, Bulk Delete & Search */}
       <div className="rounded-2xl bg-surface-900 border border-white/[0.06] overflow-hidden">
         <div className="p-4 border-b border-white/[0.06] flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-1.5">
@@ -216,15 +269,84 @@ export const PortfolioView: React.FC<PortfolioViewProps> = ({
             ))}
           </div>
 
-          <div className="relative w-full sm:w-64">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Portföyde filtrele..."
-              className="w-full bg-surface-850 border border-white/[0.07] rounded-xl pl-8 pr-3 py-1.5 text-xs text-white placeholder:text-slate-500 outline-none focus:border-emerald-500/50"
-            />
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Bulk delete selected */}
+            {selectedIds.length > 0 && (
+              confirmBulkDelete ? (
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-rose-500/15 border border-rose-500/30 text-xs">
+                  <span className="text-rose-200">{selectedIds.length} varlık silinsin mi?</span>
+                  <button
+                    disabled={bulkBusy}
+                    onClick={handleConfirmBulkDelete}
+                    className="px-2 py-0.5 rounded-lg bg-rose-500 hover:bg-rose-400 text-white font-semibold disabled:opacity-50"
+                  >
+                    Evet
+                  </button>
+                  <button
+                    onClick={() => setConfirmBulkDelete(false)}
+                    className="px-2 py-0.5 rounded-lg bg-surface-850 text-slate-300"
+                  >
+                    İptal
+                  </button>
+                </div>
+              ) : (
+                <button
+                  onClick={() => {
+                    setConfirmClearAll(false);
+                    setConfirmBulkDelete(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 text-xs font-medium transition-colors"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Seçilenleri Sil ({selectedIds.length})</span>
+                </button>
+              )
+            )}
+
+            {/* Clear entire portfolio in one shot */}
+            {totalCount > 0 && (
+              confirmClearAll ? (
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-rose-500/15 border border-rose-500/30 text-xs">
+                  <span className="text-rose-200">Tüm {totalCount} varlık silinsin mi?</span>
+                  <button
+                    disabled={bulkBusy}
+                    onClick={handleConfirmClearAll}
+                    className="px-2 py-0.5 rounded-lg bg-rose-500 hover:bg-rose-400 text-white font-semibold disabled:opacity-50"
+                  >
+                    Evet, Temizle
+                  </button>
+                  <button
+                    onClick={() => setConfirmClearAll(false)}
+                    className="px-2 py-0.5 rounded-lg bg-surface-850 text-slate-300"
+                  >
+                    İptal
+                  </button>
+                </div>
+              ) : (
+                <button
+                  onClick={() => {
+                    setConfirmBulkDelete(false);
+                    setConfirmClearAll(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-surface-850 hover:bg-rose-500/15 text-slate-400 hover:text-rose-300 border border-white/[0.07] hover:border-rose-500/30 text-xs font-medium transition-colors"
+                  title="Portföydeki tüm varlıkları tek seferde sil"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Tümünü Temizle</span>
+                </button>
+              )
+            )}
+
+            <div className="relative w-full sm:w-56">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Portföyde filtrele..."
+                className="w-full bg-surface-850 border border-white/[0.07] rounded-xl pl-8 pr-3 py-1.5 text-xs text-white placeholder:text-slate-500 outline-none focus:border-emerald-500/50"
+              />
+            </div>
           </div>
         </div>
 
@@ -233,7 +355,16 @@ export const PortfolioView: React.FC<PortfolioViewProps> = ({
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-white/[0.06] text-[11px] uppercase tracking-wider text-slate-400 bg-surface-950/40">
-                <th className="py-3 px-4">
+                <th className="py-3 pl-4 pr-1 w-9">
+                  <input
+                    type="checkbox"
+                    checked={allVisibleSelected}
+                    onChange={toggleSelectAll}
+                    aria-label="Tümünü seç"
+                    className="w-3.5 h-3.5 rounded accent-emerald-500 cursor-pointer"
+                  />
+                </th>
+                <th className="py-3 px-3">
                   <button
                     onClick={() => handleSort('symbol')}
                     className="inline-flex items-center gap-1.5 hover:text-white"
@@ -302,6 +433,7 @@ export const PortfolioView: React.FC<PortfolioViewProps> = ({
             <tbody className="divide-y divide-white/[0.04] text-sm">
               {rows.map((item) => {
                 const isUp = item.profit_loss_try >= 0;
+                const isChecked = selectedIds.includes(item.id);
                 const rowVal =
                   displayCurr === 'TRY' ? item.current_value_try : item.current_value_usd;
                 const rowPnl =
@@ -310,9 +442,20 @@ export const PortfolioView: React.FC<PortfolioViewProps> = ({
                 return (
                   <tr
                     key={item.id}
-                    className="hover:bg-white/[0.025] transition-colors group"
+                    className={`transition-colors group ${
+                      isChecked ? 'bg-emerald-500/[0.06]' : 'hover:bg-white/[0.025]'
+                    }`}
                   >
-                    <td className="py-3.5 px-4">
+                    <td className="py-3.5 pl-4 pr-1 w-9">
+                      <input
+                        type="checkbox"
+                        checked={isChecked}
+                        onChange={() => toggleSelectOne(item.id)}
+                        aria-label={`${item.display_symbol} seç`}
+                        className="w-3.5 h-3.5 rounded accent-emerald-500 cursor-pointer"
+                      />
+                    </td>
+                    <td className="py-3.5 px-3">
                       <button
                         onClick={() =>
                           onSelectAsset({
@@ -336,7 +479,7 @@ export const PortfolioView: React.FC<PortfolioViewProps> = ({
                             </span>
                           )}
                         </div>
-                        <div className="text-xs text-slate-400 truncate max-w-[230px]">
+                        <div className="text-xs text-slate-400 truncate max-w-[220px]">
                           {item.name}
                         </div>
                       </button>
@@ -400,6 +543,7 @@ export const PortfolioView: React.FC<PortfolioViewProps> = ({
                           <button
                             onClick={async () => {
                               await onDelete(item.id);
+                              setSelectedIds((prev) => prev.filter((x) => x !== item.id));
                               setConfirmDeleteId(null);
                             }}
                             className="p-1.5 rounded-lg bg-rose-500/20 text-rose-300 hover:bg-rose-500/30"
@@ -440,7 +584,7 @@ export const PortfolioView: React.FC<PortfolioViewProps> = ({
 
               {rows.length === 0 && (
                 <tr>
-                  <td colSpan={8} className="py-12 text-center text-sm text-slate-400">
+                  <td colSpan={9} className="py-12 text-center text-sm text-slate-400">
                     Gösterilecek portföy kaydı bulunamadı.
                   </td>
                 </tr>

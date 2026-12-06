@@ -302,6 +302,24 @@ def delete_portfolio_item(item_id: int) -> bool:
         return cur.rowcount > 0
 
 
+def delete_portfolio_items_bulk(item_ids: List[int]) -> int:
+    if not item_ids:
+        return 0
+    placeholders = ",".join("?" for _ in item_ids)
+    with get_conn() as conn:
+        cur = conn.execute(
+            f"DELETE FROM portfolio_items WHERE id IN ({placeholders})",
+            item_ids,
+        )
+        return cur.rowcount
+
+
+def clear_all_portfolio_items() -> int:
+    with get_conn() as conn:
+        cur = conn.execute("DELETE FROM portfolio_items")
+        return cur.rowcount
+
+
 # ---- Watchlists & Items CRUD ----
 
 def get_default_watchlist_id() -> int:
@@ -456,6 +474,30 @@ def remove_watchlist_item_by_symbol(symbol: str, list_id: Optional[int] = None) 
         else:
             cur = conn.execute("DELETE FROM watchlist_items WHERE symbol = ?", (symbol,))
         return cur.rowcount > 0
+
+
+def remove_watchlist_items_bulk(list_id: int, symbols: List[str]) -> int:
+    if not symbols:
+        return 0
+    expanded: List[str] = []
+    for sym in symbols:
+        clean = sym.strip().upper()
+        expanded.append(clean)
+        if not clean.endswith(".IS"):
+            expanded.append(f"{clean}.IS")
+    placeholders = ",".join("?" for _ in expanded)
+    with get_conn() as conn:
+        cur = conn.execute(
+            f"DELETE FROM watchlist_items WHERE list_id = ? AND symbol IN ({placeholders})",
+            [list_id] + expanded,
+        )
+        return cur.rowcount
+
+
+def clear_watchlist_items(list_id: int) -> int:
+    with get_conn() as conn:
+        cur = conn.execute("DELETE FROM watchlist_items WHERE list_id = ?", (list_id,))
+        return cur.rowcount
 
 
 # ---- Price Cache ----

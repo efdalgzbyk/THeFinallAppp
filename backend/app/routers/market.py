@@ -17,8 +17,8 @@ router = APIRouter(prefix="/api/market", tags=["market"])
 
 
 @router.get("/fx", response_model=FxSummaryResponse)
-def get_fx(refresh: bool = Query(False)):
-    return market_service.get_fx_summary(force_refresh=refresh)
+def get_fx(refresh: bool = Query(False), cache_only: bool = Query(False)):
+    return market_service.get_fx_summary(force_refresh=refresh, cache_only=cache_only)
 
 
 @router.get("/quote", response_model=QuoteResponse)
