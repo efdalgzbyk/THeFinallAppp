@@ -141,6 +141,13 @@ class PortfolioSummary(BaseModel):
     total_pnl_try: float
     total_pnl_usd: float
     total_pnl_percent: float
+    realized_pnl_try: float = 0.0
+    realized_pnl_usd: float = 0.0
+    realized_sales_count: int = 0
+    total_sales_proceeds_try: float = 0.0
+    total_sales_proceeds_usd: float = 0.0
+    combined_pnl_try: float = 0.0
+    combined_pnl_usd: float = 0.0
     daily_change_try: float
     daily_change_usd: float
     daily_change_percent: float
@@ -150,6 +157,113 @@ class PortfolioSummary(BaseModel):
     items: List[PortfolioItemValuation]
     last_updated: str
     has_cached_prices: bool = False
+
+
+# ---- Sales Transactions & Historical Today's Value Analysis ----
+
+SaleSourceType = Literal["portfolio", "historical"]
+
+
+class SaleCreateRequest(BaseModel):
+    portfolio_item_id: Optional[int] = None
+    symbol: Optional[str] = Field(None, min_length=1, max_length=24)
+    name: Optional[str] = None
+    category: Optional[AssetCategory] = None
+    quantity: float = Field(..., gt=0)
+    buy_cost: Optional[float] = Field(None, ge=0)
+    sell_price: float = Field(..., gt=0)
+    currency: Optional[CurrencyCode] = None
+    sold_at: str = Field(..., min_length=10, max_length=40)
+    usd_try_at_sale: Optional[float] = Field(None, gt=0)
+    gram_gold_at_sale: Optional[float] = Field(None, gt=0)
+    notes: Optional[str] = None
+
+
+class SaleTransactionItem(BaseModel):
+    id: int
+    portfolio_item_id: Optional[int] = None
+    symbol: str
+    display_symbol: str
+    name: str
+    category: AssetCategory
+    quantity: float
+    buy_cost: float
+    sell_price: float
+    currency: str
+    sold_at: str
+    usd_try_at_sale: float
+    eur_try_at_sale: float = 0.0
+    gram_gold_at_sale: float = 0.0
+    total_proceeds_native: float
+    total_cost_native: float
+    realized_pnl_native: float
+    total_proceeds_try: float
+    total_proceeds_usd: float
+    realized_pnl_try: float
+    realized_pnl_usd: float
+    realized_pnl_percent: float
+    source_type: SaleSourceType
+    notes: Optional[str] = None
+    created_at: str
+
+
+class SalesSummaryResponse(BaseModel):
+    total_sales_count: int
+    total_proceeds_try: float
+    total_proceeds_usd: float
+    total_cost_try: float
+    total_realized_pnl_try: float
+    total_realized_pnl_usd: float
+    total_realized_pnl_percent: float
+    winning_count: int
+    losing_count: int
+    usd_adjusted_total_proceeds_try: float
+    inflation_adjusted_total_proceeds_try: float
+    items: List[SaleTransactionItem]
+
+
+class HistoricalSaleContextResponse(BaseModel):
+    date: str
+    usd_try: float
+    eur_try: float
+    gram_gold_try: float
+    asset_price: Optional[float] = None
+    asset_name: Optional[str] = None
+    currency: str = "TRY"
+    estimated_cumulative_inflation_percent: float = 0.0
+    source_note: str = ""
+
+
+class SaleTodayAnalysisResponse(BaseModel):
+    sale: SaleTransactionItem
+    days_elapsed: int
+    years_elapsed: float
+    current_usd_try: float
+    current_gram_gold_try: float
+    current_asset_price: Optional[float] = None
+    # 1. USD-adjusted today's value
+    usd_change_percent: float
+    usd_adjusted_proceeds_try: float
+    usd_adjusted_pnl_try: float
+    # 2. Inflation (TR CPI) purchasing power today
+    cpi_multiplier: float
+    cumulative_inflation_percent: float
+    effective_annual_inflation_percent: float
+    used_custom_inflation: bool = False
+    inflation_adjusted_proceeds_try: float
+    inflation_adjusted_pnl_try: float
+    # 3. Gram Gold equivalent today
+    gold_grams_at_sale: float
+    gold_adjusted_proceeds_try: float
+    gold_change_percent: float
+    # 4. What-If: If held until today
+    if_held_today_try: Optional[float] = None
+    if_held_today_usd: Optional[float] = None
+    if_held_diff_try: Optional[float] = None
+    if_held_diff_percent: Optional[float] = None
+    if_held_vs_usd_diff_try: Optional[float] = None
+    verdict_title: str
+    verdict_summary: str
 
 
 class WatchlistGroup(BaseModel):

@@ -87,7 +87,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   }, [portfolio]);
 
   const dailyUp = (portfolio?.daily_change_try ?? 0) >= 0;
-  const totalPnlUp = (portfolio?.total_pnl_try ?? 0) >= 0;
+  const hasRealized = (portfolio?.realized_sales_count ?? 0) > 0;
+  const displayTotalPnlTry = hasRealized
+    ? portfolio?.combined_pnl_try ?? portfolio?.total_pnl_try ?? 0
+    : portfolio?.total_pnl_try ?? 0;
+  const displayTotalPnlUsd = hasRealized
+    ? portfolio?.combined_pnl_usd ?? portfolio?.total_pnl_usd ?? 0
+    : portfolio?.total_pnl_usd ?? 0;
+  const totalPnlUp = displayTotalPnlTry >= 0;
 
   return (
     <div className="space-y-6">
@@ -181,11 +188,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         </div>
 
-        {/* Total Profit / Loss */}
+        {/* Total Profit / Loss (Combined Open + Realized Sales) */}
         <div className="rounded-2xl bg-surface-900 border border-white/[0.06] p-5 flex flex-col justify-between">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium uppercase tracking-wider text-slate-400">
-              Toplam Kar / Zarar
+              {hasRealized ? 'Toplam Kazanç (Açık + Satış)' : 'Toplam Kar / Zarar'}
             </span>
             <span
               className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold tabular-nums ${
@@ -207,15 +214,30 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     totalPnlUp ? 'text-emerald-400' : 'text-rose-400'
                   }`}
                 >
-                  {formatSignedCurrency(portfolio?.total_pnl_try ?? 0, 'TRY', 2)}
+                  {formatSignedCurrency(displayTotalPnlTry, 'TRY', 2)}
                 </div>
                 <div className="mt-1.5 flex items-center justify-between text-sm">
                   <span className="text-slate-300 tabular-nums">
-                    {formatSignedCurrency(portfolio?.total_pnl_usd ?? 0, 'USD', 2)}
+                    {formatSignedCurrency(displayTotalPnlUsd, 'USD', 2)}
                   </span>
-                  <span className="text-[11px] text-slate-500 tabular-nums">
-                    Maliyet: {formatCurrency(portfolio?.total_cost_try ?? 0, 'TRY', 0)}
-                  </span>
+                  {hasRealized ? (
+                    <span className="text-[11px] text-slate-400 tabular-nums">
+                      Satıştan:{' '}
+                      <strong
+                        className={
+                          (portfolio?.realized_pnl_try ?? 0) >= 0
+                            ? 'text-emerald-400'
+                            : 'text-rose-400'
+                        }
+                      >
+                        {formatSignedCurrency(portfolio?.realized_pnl_try ?? 0, 'TRY', 0)}
+                      </strong>
+                    </span>
+                  ) : (
+                    <span className="text-[11px] text-slate-500 tabular-nums">
+                      Maliyet: {formatCurrency(portfolio?.total_cost_try ?? 0, 'TRY', 0)}
+                    </span>
+                  )}
                 </div>
               </>
             )}

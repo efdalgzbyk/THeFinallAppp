@@ -125,6 +125,13 @@ export interface PortfolioSummary {
   total_pnl_try: number;
   total_pnl_usd: number;
   total_pnl_percent: number;
+  realized_pnl_try: number;
+  realized_pnl_usd: number;
+  realized_sales_count: number;
+  total_sales_proceeds_try: number;
+  total_sales_proceeds_usd: number;
+  combined_pnl_try: number;
+  combined_pnl_usd: number;
   daily_change_try: number;
   daily_change_usd: number;
   daily_change_percent: number;
@@ -134,6 +141,91 @@ export interface PortfolioSummary {
   items: PortfolioItemValuation[];
   last_updated: string;
   has_cached_prices: boolean;
+}
+
+export type SaleSourceType = 'portfolio' | 'historical';
+
+export interface SaleTransactionItem {
+  id: number;
+  portfolio_item_id?: number | null;
+  symbol: string;
+  display_symbol: string;
+  name: string;
+  category: AssetCategory;
+  quantity: number;
+  buy_cost: number;
+  sell_price: number;
+  currency: string;
+  sold_at: string;
+  usd_try_at_sale: number;
+  eur_try_at_sale: number;
+  gram_gold_at_sale: number;
+  total_proceeds_native: number;
+  total_cost_native: number;
+  realized_pnl_native: number;
+  total_proceeds_try: number;
+  total_proceeds_usd: number;
+  realized_pnl_try: number;
+  realized_pnl_usd: number;
+  realized_pnl_percent: number;
+  source_type: SaleSourceType;
+  notes?: string | null;
+  created_at: string;
+}
+
+export interface SalesSummaryResponse {
+  total_sales_count: number;
+  total_proceeds_try: number;
+  total_proceeds_usd: number;
+  total_cost_try: number;
+  total_realized_pnl_try: number;
+  total_realized_pnl_usd: number;
+  total_realized_pnl_percent: number;
+  winning_count: number;
+  losing_count: number;
+  usd_adjusted_total_proceeds_try: number;
+  inflation_adjusted_total_proceeds_try: number;
+  items: SaleTransactionItem[];
+}
+
+export interface HistoricalSaleContextResponse {
+  date: string;
+  usd_try: number;
+  eur_try: number;
+  gram_gold_try: number;
+  asset_price?: number | null;
+  asset_name?: string | null;
+  currency: string;
+  estimated_cumulative_inflation_percent: number;
+  source_note: string;
+}
+
+export interface SaleTodayAnalysisResponse {
+  sale: SaleTransactionItem;
+  days_elapsed: number;
+  years_elapsed: number;
+  current_usd_try: number;
+  current_gram_gold_try: number;
+  current_asset_price?: number | null;
+  usd_change_percent: number;
+  usd_adjusted_proceeds_try: number;
+  usd_adjusted_pnl_try: number;
+  cpi_multiplier: number;
+  cumulative_inflation_percent: number;
+  effective_annual_inflation_percent: number;
+  used_custom_inflation: boolean;
+  inflation_adjusted_proceeds_try: number;
+  inflation_adjusted_pnl_try: number;
+  gold_grams_at_sale: number;
+  gold_adjusted_proceeds_try: number;
+  gold_change_percent: number;
+  if_held_today_try?: number | null;
+  if_held_today_usd?: number | null;
+  if_held_diff_try?: number | null;
+  if_held_diff_percent?: number | null;
+  if_held_vs_usd_diff_try?: number | null;
+  verdict_title: string;
+  verdict_summary: string;
 }
 
 export interface WatchlistGroup {

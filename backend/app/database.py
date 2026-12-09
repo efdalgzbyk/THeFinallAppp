@@ -180,6 +180,33 @@ def init_db() -> None:
                 model TEXT NOT NULL DEFAULT '',
                 created_at TEXT NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS sales_transactions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                portfolio_item_id INTEGER,
+                symbol TEXT NOT NULL,
+                name TEXT NOT NULL,
+                category TEXT NOT NULL CHECK(category IN ('BIST', 'US', 'TEFAS', 'CASH_GOLD')),
+                quantity REAL NOT NULL,
+                buy_cost REAL NOT NULL,
+                sell_price REAL NOT NULL,
+                currency TEXT NOT NULL DEFAULT 'TRY',
+                sold_at TEXT NOT NULL,
+                usd_try_at_sale REAL NOT NULL,
+                eur_try_at_sale REAL NOT NULL DEFAULT 0.0,
+                gram_gold_at_sale REAL NOT NULL DEFAULT 0.0,
+                total_proceeds_native REAL NOT NULL,
+                total_cost_native REAL NOT NULL,
+                realized_pnl_native REAL NOT NULL,
+                total_proceeds_try REAL NOT NULL,
+                total_proceeds_usd REAL NOT NULL,
+                realized_pnl_try REAL NOT NULL,
+                realized_pnl_usd REAL NOT NULL,
+                realized_pnl_percent REAL NOT NULL,
+                source_type TEXT NOT NULL DEFAULT 'portfolio' CHECK(source_type IN ('portfolio', 'historical')),
+                notes TEXT,
+                created_at TEXT NOT NULL
+            );
             """
         )
         _migrate_watchlists_if_needed(conn)
@@ -978,3 +1005,114 @@ def append_ai_chat_message(role: str, content: str, provider: str = "", model: s
 def clear_ai_chat_messages() -> None:
     with get_conn() as conn:
         conn.execute("DELETE FROM ai_chat_messages")
+
+
+# ---- Sales Transactions (Realized P&L) CRUD ----
+
+def list_sales_transactions() -> List[Dict[str, Any]]:
+    with get_conn() as conn:
+        rows = conn.execute(
+            "SELECT * FROM sales_transactions ORDER BY sold_at DESC, id DESC"
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+
+def get_sale_transaction(sale_id: int) -> Optional[Dict[str, Any]]:
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT * FROM sales_transactions WHERE id = ?", (sale_id,)
+        ).fetchone()
+        return dict(row) if row else None
+
+
+def create_sale_transaction(record: Dict[str, Any]) -> Dict[str, Any]:
+    now = utc_now_iso()
+    with get_conn() as conn:
+        cur = conn.execute(
+            """
+            INSERT INTO sales_transactions (
+                portfolio_item_id, symbol, name, category,
+                quantity, buy_cost, sell_price, currency, sold_at,
+                usd_try_at_sale, eur_try_at_sale, gram_gold_at_sale,
+                total_proceeds_native, total_cost_native, realized_pnl_native,
+                total_proceeds_try, total_proceeds_usd,
+                realized_pnl_try, realized_pnl_usd, realized_pnl_percent,
+                source_type, notes, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                record.get("portfolio_item_id"),
+                record["symbol"],
+                record["name"],
+                record["category"],
+                record["quantity"],
+                record["buy_cost"],
+                record["sell_price"],
+                record["currency"],
+                record["sold_at"],
+                record["usd_try_at_sale"],
+                record.get("eur_try_at_sale", 0.0),
+                record.get("gram_gold_at_sale", 0.0),
+                record["total_proceeds_native"],
+                record["total_cost_native"],
+                record["realized_pnl_native"],
+                record["total_proceeds_try"],
+                record["total_proceeds_usd"],
+                record["realized_pnl_try"],
+                record["realized_pnl_usd"],
+                record["realized_pnl_percent"],
+                record.get("source_type", "portfolio"),
+                record.get("notes"),
+                now,
+            ),
+        )
+        row = conn.execute(
+            "SELECT * FROM sales_transactions WHERE id = ?", (cur.lastrowid,)
+        ).fetchone()
+        return dict(row)
+
+
+def delete_sale_transaction(sale_id: int) -> bool:
+    with get_conn() as conn:
+        cur = conn.execute("DELETE FROM sales_transactions WHERE id = ?", (sale_id,))
+        return cur.rowcount > 0
+
+
+def delete_sales_transactions_bulk(sale_ids: List[int]) -> int:
+    if not sale_ids:
+        return 0
+    placeholders = ",".join("?" for _ in sale_ids)
+    with get_conn() as conn:
+        cur = conn.execute(
+            f"DELETE FROM sales_transactions WHERE id IN ({placeholders})",
+            sale_ids,
+        )
+        return cur.rowcount
+
+
+def clear_all_sales_transactions() -> int:
+    with get_conn() as conn:
+        cur = conn.execute("DELETE FROM sales_transactions")
+        return cur.rowcount
+
+
+def get_realized_sales_totals() -> Dict[str, Any]:
+    with get_conn() as conn:
+        row = conn.execute(
+            """
+            SELECT
+                COUNT(*) AS cnt,
+                COALESCE(SUM(total_proceeds_try), 0.0) AS proceeds_try,
+                COALESCE(SUM(total_proceeds_usd), 0.0) AS proceeds_usd,
+                COALESCE(SUM(realized_pnl_try), 0.0) AS pnl_try,
+                COALESCE(SUM(realized_pnl_usd), 0.0) AS pnl_usd
+            FROM sales_transactions
+            """
+        ).fetchone()
+        return {
+            "count": int(row["cnt"]),
+            "proceeds_try": float(row["proceeds_try"]),
+            "proceeds_usd": float(row["proceeds_usd"]),
+            "pnl_try": float(row["pnl_try"]),
+            "pnl_usd": float(row["pnl_usd"]),
+        }

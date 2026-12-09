@@ -10,6 +10,7 @@ import {
   AssetValidateResponse,
   CurrencyCode,
   FxSummaryResponse,
+  HistoricalSaleContextResponse,
   HistoryRange,
   HistoryResponse,
   InvestGoal,
@@ -19,6 +20,9 @@ import {
   PortfolioSummary,
   QuoteResponse,
   RiskTolerance,
+  SalesSummaryResponse,
+  SaleTodayAnalysisResponse,
+  SaleTransactionItem,
   SearchResultItem,
   WatchlistCategory,
   WatchlistGroup,
@@ -124,6 +128,63 @@ export const api = {
 
   clearPortfolio: () =>
     request<{ cleared: boolean; deleted_count: number }>('/api/portfolio', {
+      method: 'DELETE',
+    }),
+
+  // ---- Sales & Realized P&L ----
+
+  getSales: () => request<SalesSummaryResponse>('/api/sales'),
+
+  getHistoricalSaleContext: (
+    date: string,
+    symbol?: string,
+    category?: AssetCategory,
+  ) => {
+    const params = new URLSearchParams({ date });
+    if (symbol) params.set('symbol', symbol);
+    if (category) params.set('category', category);
+    return request<HistoricalSaleContextResponse>(
+      `/api/sales/historical-context?${params.toString()}`,
+    );
+  },
+
+  createSale: (payload: {
+    portfolio_item_id?: number;
+    symbol?: string;
+    name?: string;
+    category?: AssetCategory;
+    quantity: number;
+    buy_cost?: number;
+    sell_price: number;
+    currency?: CurrencyCode;
+    sold_at: string;
+    usd_try_at_sale?: number;
+    gram_gold_at_sale?: number;
+    notes?: string;
+  }) =>
+    request<SaleTransactionItem>('/api/sales', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  getSaleTodayValue: (saleId: number, customInflation?: number | null) => {
+    const q =
+      customInflation !== undefined && customInflation !== null
+        ? `?custom_inflation=${encodeURIComponent(String(customInflation))}`
+        : '';
+    return request<SaleTodayAnalysisResponse>(`/api/sales/${saleId}/today-value${q}`);
+  },
+
+  deleteSale: (id: number) => request(`/api/sales/${id}`, { method: 'DELETE' }),
+
+  bulkDeleteSales: (ids: number[]) =>
+    request<{ deleted: boolean; deleted_count: number }>('/api/sales/bulk-delete', {
+      method: 'POST',
+      body: JSON.stringify({ ids }),
+    }),
+
+  clearAllSales: () =>
+    request<{ cleared: boolean; deleted_count: number }>('/api/sales', {
       method: 'DELETE',
     }),
 

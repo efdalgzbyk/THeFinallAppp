@@ -25,9 +25,16 @@
 - **TEFAS Canlı Entegrasyonu:** Güncel TEFAS JSON API (`pytefas`) + yedek okuyucu + SQLite önbellek katmanı.
 - **Otomatik Haber Akışı & Okuma Modu:** Seçilen BIST hissesi, ABD hissesi veya TEFAS fonu için Google News RSS ve Yahoo Finance üzerinden otomatik haber akışı. Bir habere tıklandığında dış tarayıcıya çıkmadan sağda açılan **Slide-over Okuma Paneli** içinde `readability-lxml` + `beautifulsoup4` ile temizlenmiş tam metin okuma (yazı boyutu `A- / A / A+` ayarı ve *"Kaynağa Git"* bağlantısı).
 
-### 4. Manuel Portföy & Mal Varlığı Yönetimi
+### 4. Manuel Portföy, Satış İşlemleri & Gerçekleşen Kazanç (v3.0.0)
 - **Otomatik Doğrulamalı Varlık Ekle / Düzenle Modalı:** `BIST Hisse` (otomatik `.IS` yönetimi), `ABD Hisse`, `TEFAS Fon`, `Altın / Döviz / Nakit` (`GAU`, `USD`, `EUR`, `TRY`). Sembol yazıldığında varlık adı ve güncel fiyatı otomatik doğrulanır.
-- **Sıralanabilir Kar/Zarar Tablosu & Toplu Silme:** `₺ TL` / `$ USD` görünüm geçişi, kategori filtreleme, tüm sütunlarda sıralama, çoklu seçimle **"Seçilenleri Sil"** ve tek tıkla onaylı **"Tümünü Temizle"** özelliği.
+- **Kısmi / Tam Hisse Satışı & Geçmiş Satış Kaydı:** Portföydeki açık pozisyonları **tarih, saat ve adet** girerek kısmen veya tamamen satabilir; ya da eskiden sattığınız hisse/fonları geçmiş satış olarak kaydedebilirsiniz.
+- **Gerçekleşen Kar/Zarar & Toplam Kazanç Entegrasyonu:** Satışlardan elde edilen net kar/zarar hem **Genel Bakış** toplam kazanç kartına hem de **Portföyüm** özet kartlarına (Açık Pozisyon + Satıştan Gerçekleşen = Genel Toplam Kazanç) yansır ve ayrı **Satış Geçmişi** tablosunda listelenir.
+- **Bugünkü Değer & Alım Gücü Analizi (Zaman Makinesi):** Herhangi bir satış kaydında tek tıkla **"Bugünkü Değer"** analizini açarak:
+  - **Dolar (USD) Bazlı Bugünkü Karşılık** (o günkü kurdan bugünkü kura çevrim),
+  - **Enflasyon (TÜFE) Alım Gücü** (yıllık resmi TÜFE bileşik hesabı veya kullanıcıya özel yıllık enflasyon `%` ayarı),
+  - **Gram Altın Karşılığı** (o gün alınabilecek gram altının bugünkü TL değeri),
+  - **"Satmasaydın Bugün Ne Olurdu?"** (canlı fiyatla fırsat maliyeti kıyası) verilerini görebilirsiniz.
+- **Sıralanabilir Kar/Zarar Tablosu & Toplu Silme:** `₺ TL` / `$ USD` görünüm geçişi, kategori filtreleme, çoklu seçimle **"Seçilenleri Sil"** ve tek tıkla onaylı **"Tümünü Temizle"** özelliği.
 
 ### 5. AI Analist, Yatırımcı Profili & Piyasa Radarı
 - **Çoklu AI Sağlayıcı Desteği (Uygulama İçi Ayarlar):**
@@ -76,12 +83,12 @@ THeFinallAppp/
 │       ├── database.py         # SQLite şema, migrasyon ve CRUD katmanı
 │       ├── seed.py             # İlk açılış örnek portföy ve çoklu takip listeleri
 │       ├── models.py           # Pydantic veri şemaları
-│       ├── routers/            # market, portfolio, watchlist, news, ai uç noktaları
-│       └── services/           # market_service, tefas_service, news_service, portfolio_service, ai_service
+│       ├── routers/            # market, portfolio, sales, watchlist, news, ai uç noktaları
+│       └── services/           # market_service, tefas_service, news_service, portfolio_service, sales_service, ai_service
 ├── src/
 │   ├── App.tsx                 # Ana uygulama & #widget pencere yönlendirmesi
 │   ├── lib/                    # API istemcisi ve para/yüzde biçimleyiciler
-│   └── components/             # Dashboard, Markets, AssetDetail, NewsReaderDrawer, Portfolio, AiAnalyst, WidgetView
+│   └── components/             # Dashboard, Markets, AssetDetail, NewsReaderDrawer, Portfolio, SellAssetModal, SaleTodayModal, AiAnalyst, WidgetView
 ├── build/                      # Uygulama ikonları (icon.ico, icon.png)
 ├── package.json
 └── README.md
@@ -122,11 +129,17 @@ npm.cmd run build:backend-exe
 npm.cmd run dist:win
 ```
 
-Derleme sonunda `release/` klasöründe Windows kurulum dosyası (`FinPulse-Setup-1.0.1.exe`) ve anında açılan kurulumsuz klasör (`win-unpacked/FinPulse.exe`) çıktıları hazır olur.
+Derleme sonunda `release/` klasöründe Windows kurulum dosyası (`FinPulse-Setup-3.0.0.exe`) ve anında açılan kurulumsuz klasör (`win-unpacked/FinPulse.exe`) çıktıları hazır olur.
 
 ---
 
 ## Sürüm Notları (Changelog)
+
+### v3.0.0
+- **Hisse/Fon Satış İşlemi (Kısmi & Tam Satış):** Portföydeki açık pozisyonlar için **tarih, saat, adet, alış maliyeti ve satış fiyatı** ile anlık toplam satış tutarı ve gerçekleşen kar/zarar hesaplayan satış modalı (`SellAssetModal`). Kısmi satışta kalan adet güncellenir, tam satışta pozisyon kapatılarak satış geçmişine aktarılır.
+- **Geçmiş Satış Kaydı & Otomatik Tarihsel Kur/Fiyat:** Eskiden satılmış hisse ve fonlar için satış tarihindeki Dolar/TL kuru, Gram Altın fiyatı ve kapanış fiyatını otomatik getiren tarihsel veri servisi (`/api/sales/historical-context`).
+- **Gerçekleşen Kar/Zarar (Realized P&L) Listesi & Toplam Kazanç:** Satış işlemleri yeni `sales_transactions` SQLite tablosunda saklanır; Genel Bakış ve Portföyüm ekranlarındaki toplam kazanç kartlarına hem açık pozisyon hem satıştan gerçekleşen kazanç birlikte yansır.
+- **Bugünkü Değer, Dolar, Enflasyon & Altın Analizi (`SaleTodayModal`):** Her satış kaydı için o günkü satış tutarının **bugünkü Dolar karşılığı**, **yıllık resmi/özel TÜFE enflasyon alım gücü**, **Gram Altın karşılığı** ve **"Satmasaydın Bugün Ne Olurdu?"** fırsat maliyeti kıyaslaması eklendi.
 
 ### v1.0.1
 - **Hızlı `.exe` Açılış Optimizasyonu:** Electron ana penceresi artık backend beklenmeden anında açılır; Python ağır kütüphaneleri (`yfinance`, `pandas`, `pytefas`, `google-genai`, `readability`) geç yükleme (lazy import) ile açılış hızını belirgin şekilde artırır.

@@ -5,7 +5,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from .database import init_db
-from .routers import ai, market, news, portfolio, watchlist
+from .routers import ai, market, news, portfolio, sales, watchlist
 from .seed import seed_initial_data
 
 logging.basicConfig(
@@ -23,7 +23,7 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(
     title="FinPulse Local Finance API",
-    version="1.0.1",
+    version="3.0.0",
     lifespan=lifespan,
 )
 
@@ -37,6 +37,7 @@ app.add_middleware(
 
 app.include_router(market.router)
 app.include_router(portfolio.router)
+app.include_router(sales.router)
 app.include_router(watchlist.router)
 app.include_router(news.router)
 app.include_router(ai.router)

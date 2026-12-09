@@ -10,6 +10,8 @@ import {
   NewsItem,
   PortfolioItemValuation,
   PortfolioSummary,
+  SalesSummaryResponse,
+  SaleTransactionItem,
   SelectedAssetRef,
   WatchlistCategory,
   WatchlistGroup,
@@ -23,6 +25,8 @@ import { PortfolioView } from './components/PortfolioView';
 import { AiAnalystView } from './components/AiAnalystView';
 import { AiSettingsModal } from './components/AiSettingsModal';
 import { AssetFormModal, AssetFormPrefill } from './components/AssetFormModal';
+import { SellAssetModal } from './components/SellAssetModal';
+import { SaleTodayModal } from './components/SaleTodayModal';
 import { NewsReaderDrawer } from './components/NewsReaderDrawer';
 import { WatchlistModal } from './components/WatchlistModal';
 import { WidgetView } from './components/WidgetView';
@@ -45,6 +49,12 @@ function MainApp() {
 
   const [fx, setFx] = useState<FxSummaryResponse | null>(null);
   const [portfolio, setPortfolio] = useState<PortfolioSummary | null>(null);
+  const [sales, setSales] = useState<SalesSummaryResponse | null>(null);
+
+  // Sell & Today's Value Modals
+  const [sellModalOpen, setSellModalOpen] = useState(false);
+  const [sellingHolding, setSellingHolding] = useState<PortfolioItemValuation | null>(null);
+  const [inspectingSale, setInspectingSale] = useState<SaleTransactionItem | null>(null);
 
   // AI Analyst State
   const [aiSettings, setAiSettings] = useState<AiSettingsResponse | null>(null);
@@ -118,15 +128,17 @@ function MainApp() {
         await api.health();
         setBackendOnline(true);
 
-        const [fxData, portfolioData, groupsData] = await Promise.all([
+        const [fxData, portfolioData, groupsData, salesData] = await Promise.all([
           api.getFx(forceRefresh, fastBoot),
           api.getPortfolioSummary(forceRefresh, fastBoot),
           api.getWatchlistGroups(),
+          api.getSales(),
         ]);
 
         setFx(fxData);
         setPortfolio(portfolioData);
         setWatchlists(groupsData);
+        setSales(salesData);
 
         const candidateId = preferredListId ?? activeWatchlistId;
         const resolvedId =
@@ -343,6 +355,41 @@ function MainApp() {
     api.getInvestorProfile().then(setInvestorProfile).catch(() => undefined);
   };
 
+  const refreshPortfolioAndSales = async () => {
+    const [updatedPf, updatedSales] = await Promise.all([
+      api.getPortfolioSummary(false, true),
+      api.getSales(),
+    ]);
+    setPortfolio(updatedPf);
+    setSales(updatedSales);
+    api.getInvestorProfile().then(setInvestorProfile).catch(() => undefined);
+  };
+
+  const handleDeleteSale = async (id: number) => {
+    await api.deleteSale(id);
+    await refreshPortfolioAndSales();
+  };
+
+  const handleBulkDeleteSales = async (ids: number[]) => {
+    await api.bulkDeleteSales(ids);
+    await refreshPortfolioAndSales();
+  };
+
+  const handleClearAllSales = async () => {
+    await api.clearAllSales();
+    await refreshPortfolioAndSales();
+  };
+
+  const openSellHoldingModal = (item: PortfolioItemValuation) => {
+    setSellingHolding(item);
+    setSellModalOpen(true);
+  };
+
+  const openHistoricalSaleModal = () => {
+    setSellingHolding(null);
+    setSellModalOpen(true);
+  };
+
   const openCreateModal = (prefill?: AssetFormPrefill) => {
     setEditingItem(null);
     setFormPrefill(prefill || null);
@@ -457,11 +504,18 @@ function MainApp() {
                 {activeTab === 'portfolio' && (
                   <PortfolioView
                     portfolio={portfolio}
+                    sales={sales}
                     onAdd={() => openCreateModal()}
                     onEdit={openEditModal}
+                    onSellHolding={openSellHoldingModal}
+                    onAddHistoricalSale={openHistoricalSaleModal}
+                    onInspectSaleToday={(s) => setInspectingSale(s)}
                     onDelete={handleDeletePortfolio}
                     onBulkDelete={handleBulkDeletePortfolio}
                     onClearAll={handleClearPortfolio}
+                    onDeleteSale={handleDeleteSale}
+                    onBulkDeleteSales={handleBulkDeleteSales}
+                    onClearAllSales={handleClearAllSales}
                     onSelectAsset={handleSelectAsset}
                   />
                 )}
@@ -499,6 +553,22 @@ function MainApp() {
           setPortfolio(updated);
           api.getInvestorProfile().then(setInvestorProfile).catch(() => undefined);
         }}
+      />
+
+      {/* Sell Active Holding or Record Historical Past Sale Modal */}
+      <SellAssetModal
+        open={sellModalOpen}
+        holding={sellingHolding}
+        currentUsdTry={fx?.usd_try.price ?? portfolio?.usd_try_rate ?? 35.4}
+        currentGramGoldTry={fx?.gram_gold_try.price ?? portfolio?.gram_gold_try ?? 3045}
+        onClose={() => setSellModalOpen(false)}
+        onSold={refreshPortfolioAndSales}
+      />
+
+      {/* Historical Sale Today's Purchasing Power & Opportunity Cost Modal */}
+      <SaleTodayModal
+        sale={inspectingSale}
+        onClose={() => setInspectingSale(null)}
       />
 
       {/* Create / Edit Watchlist Group Modal */}

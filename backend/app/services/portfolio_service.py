@@ -169,6 +169,12 @@ def build_portfolio_summary(force_refresh: bool = False, cache_only: bool = Fals
             )
         )
 
+    realized = db.get_realized_sales_totals()
+    realized_pnl_try = round(realized["pnl_try"], 2)
+    realized_pnl_usd = round(realized["pnl_usd"], 2)
+    combined_pnl_try = round(total_pnl_try + realized_pnl_try, 2)
+    combined_pnl_usd = round(total_pnl_usd + realized_pnl_usd, 2)
+
     return PortfolioSummary(
         total_value_try=round(total_value_try, 2),
         total_value_usd=round(total_value_usd, 2),
@@ -177,6 +183,13 @@ def build_portfolio_summary(force_refresh: bool = False, cache_only: bool = Fals
         total_pnl_try=round(total_pnl_try, 2),
         total_pnl_usd=round(total_pnl_usd, 2),
         total_pnl_percent=round(total_pnl_pct, 2),
+        realized_pnl_try=realized_pnl_try,
+        realized_pnl_usd=realized_pnl_usd,
+        realized_sales_count=realized["count"],
+        total_sales_proceeds_try=round(realized["proceeds_try"], 2),
+        total_sales_proceeds_usd=round(realized["proceeds_usd"], 2),
+        combined_pnl_try=combined_pnl_try,
+        combined_pnl_usd=combined_pnl_usd,
         daily_change_try=round(total_daily_change_try, 2),
         daily_change_usd=round(total_daily_change_try / usd_try, 2),
         daily_change_percent=round(daily_chg_pct, 2),

@@ -1,6 +1,6 @@
 {
   "name": "finpulse-desktop",
-  "version": "1.0.1",
+  "version": "3.0.0",
   "author": "FinPulse",
   "description": "Kişisel Masaüstü Finans, Borsa (BIST/ABD), TEFAS Fon ve Portföy Uygulaması",
   "main": "dist-electron/main.js",
